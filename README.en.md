@@ -8,7 +8,7 @@ Use several accounts on the same website at once. Each Kaban profile opens in it
 
 ## [Download Kaban 1.2 for Apple silicon](https://github.com/AffPapa/Kaban/releases/download/v1.2.0/Kaban-1.2-arm64.dmg)
 
-Requires macOS 14.4 or later and an Apple M-series chip. [Intel Macs can still download Kaban 1.1](https://github.com/AffPapa/Kaban/releases/download/v1.1.0/Kaban-1.1-universal.dmg). Quit Kaban, open the disk image and drag Kaban into Applications. When updating a GitHub installation, replace the previous app. Back up the database and export important documents and notes first.
+Requires macOS 14.4 or later and a Mac with Apple silicon. [Intel Macs can still download Kaban 1.1](https://github.com/AffPapa/Kaban/releases/download/v1.1.0/Kaban-1.1-universal.dmg). Quit Kaban, open the disk image and drag Kaban into Applications. When updating a GitHub installation, replace the previous app. Back up the database and export important documents and notes first.
 
 **New in 1.2** — search saved mail headers, text and spreadsheets with ⌘K. Recover documents from Trash within 30 days, restore an earlier version as a copy or bring back a single profile. Check sleeping tabs in the Hub.
 
