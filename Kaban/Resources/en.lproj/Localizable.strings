@@ -3978,7 +3978,7 @@
 "Поделиться адресом страницы?" = "Share the page address?";
 "Программа, которую вы выберете, может открыть страницу без прокси профиля — тогда сайт увидит настоящий адрес этого Mac." = "The app you choose may open the page without the profile’s proxy — then the website will see this Mac’s real address.";
 "Разрешить выход в сеть без прокси?" = "Allow going online without a proxy?";
-"Профилей, которые ждут прокси: %lld. Сейчас сеть у них закрыта. Без прокси они выйдут в сеть с настоящим IP-адресом этого Mac." = "Profiles waiting for a proxy: %lld. Their network is closed now. Without a proxy, websites will see this Mac’s real IP address.";
+"Открытых или ожидающих прокси профилей: %lld. Без прокси сайты увидят настоящий IP-адрес этого Mac. Изменение коснётся всех выбранных профилей." = "Profiles currently open or waiting for a proxy: %lld. Without a proxy, websites will see this Mac’s real IP address. This change applies to all selected profiles.";
 "Таблицы" = "Tables";
 "По изменению" = "Date Modified";
 "По названию" = "Name";
@@ -4698,3 +4698,5 @@
 "Сортировка и фильтр по столбцу выбранной ячейки" = "Sort and filter by the selected cell’s column";
 "Строки и столбцы, заголовок, закрепление строк, ширина столбцов, листы" = "Rows and columns, header, frozen rows, column widths, sheets";
 "Показаны не все строки: включён фильтр" = "Not all rows are shown: a filter is on";
+
+"Ящик сохранил прежние настройки и пароль. Не удалось удалить временную запись в Связке ключей. Повторите сохранение." = "The mailbox kept its original settings and password. A temporary Keychain item could not be removed. Try saving again.";

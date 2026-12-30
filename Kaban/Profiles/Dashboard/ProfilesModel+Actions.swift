@@ -152,29 +152,33 @@ extension ProfilesModel {
         }
     }
 
-    /// Вопрос перед «Без прокси» для профилей, которые ждут прокси (сеть закрыта): сколько их выйдет в сеть напрямую.
+    /// Подтверждение на всю выборку, когда прямой выход затронет открытые или ждущие прокси профили.
     /// Кнопка по умолчанию — «Отмена». В тестах окно не показывается (ответ «нет»), вопрос подменяется.
     static var confirmDirect: @MainActor (Int) -> Bool = { count in
         guard NSClassFromString("XCTestCase") == nil else { return false }
         let a = NSAlert()
         a.alertStyle = .warning
         a.messageText = String(localized: "Разрешить выход в сеть без прокси?")
-        a.informativeText = String(localized: "Профилей, которые ждут прокси: \(count). Сейчас сеть у них закрыта. Без прокси они выйдут в сеть с настоящим IP-адресом этого Mac.")
+        a.informativeText = String(localized: "Открытых или ожидающих прокси профилей: \(count). Без прокси сайты увидят настоящий IP-адрес этого Mac. Изменение коснётся всех выбранных профилей.")
         a.addButton(withTitle: String(localized: "Отмена"))
         a.addButton(withTitle: String(localized: "Без прокси"))
         return a.runModal() == .alertSecondButtonReturn
     }
 
+    static func confirmDirectIfNeeded(_ ids: [UUID], open: Set<UUID>, profile: (UUID) -> Profile?) -> Bool {
+        let count = Set(ids).filter { id in
+            guard let p = profile(id) else { return false }
+            return p.proxyID == nil ? p.netMode != .direct : open.contains(id)
+        }.count
+        return count == 0 || confirmDirect(count)
+    }
+
     /// Назначить прокси (или убрать) и пересоздать вкладки открытых профилей. Прокси, который после этого стоит
     /// у нескольких профилей, — с предупреждением «общий адрес может связать аккаунты · Взять свободный» (`ProxyShare`).
     func setProxy(_ ids: [UUID], _ proxyID: UUID?) {
-        // «Без прокси» выбрал сам человек: профилю, который остался без прокси и ждал его (прокси удалили, сеть
-        // закрыта), это разрешает прямой выход — но только после отдельного вопроса: в пачке такие профили не видны.
-        // `setProxies` без `allowDirect` профиль, который уже без прокси и ждёт его, не трогает.
         if proxyID == nil {
             let store = BrowserApp.shared.profiles
-            let waiting = Set(ids).filter { store.profile($0).map { $0.proxyID == nil && $0.netMode != .direct } ?? false }.count
-            if waiting > 0, !Self.confirmDirect(waiting) { return }
+            guard Self.confirmDirectIfNeeded(ids, open: ProxyDeal.openNow(), profile: { store.profile($0) }) else { return }
         }
         let changed = setProxies(ids.map { ($0, proxyID) }, allowDirect: proxyID == nil)
         ProxyShare.noteAssigned(changed, proxyID: proxyID, model: self)

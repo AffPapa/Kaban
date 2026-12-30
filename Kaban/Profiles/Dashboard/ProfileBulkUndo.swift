@@ -76,6 +76,34 @@ struct ProfileBulkChange {
     @discardableResult
     func restore() -> Int { restoreReport().touched }
 
+    /// Если А сохраняет X, Б не вернётся на X и сохранит Y. Тогда и В не должен получить Y.
+    /// Свободные циклы меняются целиком, исходно общий прокси сам по себе возврату не мешает.
+    private func heldProxies(open: Set<UUID>) -> [UUID: ProfileBulkRestoreReport.Miss] {
+        guard fields.contains(.proxy) else { return [:] }
+        let app = BrowserApp.shared
+        var dependencies: [UUID: [UUID]] = [:]
+        var pending: [(UUID, ProfileBulkRestoreReport.Miss)] = []
+        for id in changed {
+            guard let p = app.profiles.profile(id), let current = p.proxyID,
+                  let b = before.profiles[id], let a = after.profiles[id], current != b.proxyID else { continue }
+            if open.contains(id) {
+                pending.append((current, .openNow))
+            } else if p.state == .pendingDeletion || current != a.proxyID || p.netMode != a.netMode {
+                pending.append((current, .changedSince))
+            } else if let old = b.proxyID {
+                if app.proxies.proxy(old) == nil { pending.append((current, .proxyGone)) }
+                else { dependencies[old, default: []].append(current) }
+            }
+        }
+        var held: [UUID: ProfileBulkRestoreReport.Miss] = [:]
+        while let (proxy, reason) = pending.popLast() {
+            if let known = held[proxy], known <= reason { continue }
+            held[proxy] = reason
+            for next in dependencies[proxy] ?? [] { pending.append((next, reason)) }
+        }
+        return held
+    }
+
     /// То же, с честным итогом: у скольких профилей всё стало как до правки, у скольких нет и почему.
     func restoreReport(skipOpen: Bool = false) -> ProfileBulkRestoreReport {
         let openNow = skipOpen ? ProxyDeal.openNow() : []
@@ -89,9 +117,7 @@ struct ProfileBulkChange {
         var archivedBack: [UUID] = []
         var report = ProfileBulkRestoreReport(total: changed.count)
         var misses: [UUID: ProfileBulkRestoreReport.Miss] = [:]
-        // Открытый профиль возврат пропускает, и он остаётся на прокси, который получил при правке. Вернуть этот же
-        // прокси прежнему хозяину значило бы посадить двоих на один адрес — прежний хозяин тоже остаётся как есть.
-        let heldByOpen = fields.contains(.proxy) ? Set(changed.filter(openNow.contains).compactMap { store.profile($0)?.proxyID }) : []
+        let held = heldProxies(open: openNow)
         for id in changed {
             guard var p = store.profile(id), p.state != .pendingDeletion, let b = before.profiles[id], let a = after.profiles[id] else {
                 misses[id] = .deleted
@@ -130,8 +156,8 @@ struct ProfileBulkChange {
                 if !proxyBack {
                     if p.proxyID != a.proxyID || p.netMode != a.netMode {
                         miss(.changedSince)
-                    } else if let old = b.proxyID, heldByOpen.contains(old) {
-                        miss(.openNow)
+                    } else if let old = b.proxyID, old != p.proxyID, let reason = held[old] {
+                        miss(reason)
                     } else if b.proxyID == nil || app.proxies.proxy(b.proxyID) != nil {
                         p.proxyID = b.proxyID
                         p.netMode = b.netMode

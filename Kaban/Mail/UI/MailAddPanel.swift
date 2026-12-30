@@ -21,7 +21,14 @@ final class MailAddModel: ObservableObject {
     let fixing: MailBox?
 
     @Published var address = ""
-    @Published var password = ""
+    @Published var password = "" { didSet { if password != oldValue { failedCheck = nil } } }
+    /// Сохранение с отказом допустимо только для проверенного набора настроек.
+    private var failedCheck: MailBox?
+    var canSaveAnyway: Bool {
+        guard let failedCheck, failure != nil, !isChecking, problem == nil,
+              !model.deps.isLocked() else { return false }
+        return matchesForm(failedCheck)
+    }
     @Published var manual = false
     @Published var host = ""
     /// Смена профиля — это другой путь в сеть: согласие «напрямую» давалось для прежнего, выключатель сбрасывается.
@@ -116,6 +123,7 @@ final class MailAddModel: ObservableObject {
     func submit() async -> Bool {
         guard canSubmit else { return false }
         var box = makeBox()
+        failedCheck = nil
         failure = nil
         hint = ""
         notice = ""
@@ -145,6 +153,7 @@ final class MailAddModel: ObservableObject {
             return false
         }
         if let error {
+            failedCheck = box
             failure = error
             let words = engine.hint(for: error, box: box)
             hint = words.isEmpty ? MailWords.reason(error.reason) : words
@@ -162,13 +171,14 @@ final class MailAddModel: ObservableObject {
 
     /// После отказа проверки: сохранить как есть — ящик попадёт в «Сломанные» с этой причиной.
     func saveAnyway() async -> Bool {
-        guard let error = failure, problem == nil else { return false }
+        guard canSaveAnyway, let error = failure else { return false }
         var box = makeBox()
         box.status = MailBoxStatus.failed(error, at: model.deps.now()) ?? MailBoxStatus(.stopped, reason: error, checkedAt: model.deps.now())
         return await save(box, start: false)
     }
 
     private func save(_ box: MailBox, start: Bool) async -> Bool {
+        failedCheck = nil
         do {
             if fixing == nil {
                 try model.storage.boxes.add(box, password: secret)
@@ -177,7 +187,9 @@ final class MailAddModel: ObservableObject {
             }
         } catch {
             failure = error as? MailError ?? MailError(.other)
-            hint = MailWords.saveBoxFailed
+            hint = error is MailBoxStore.PasswordRollbackFailure
+                ? String(localized: "Ящик сохранил прежние настройки и пароль. Не удалось удалить временную запись в Связке ключей. Повторите сохранение.")
+                : MailWords.saveBoxFailed
             return false
         }
         password = ""
@@ -351,7 +363,7 @@ struct MailAddPanel: View {
                 }
                 .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(!form.canSubmit)
                 if form.isChecking { ProgressView().controlSize(.small) }
-                if form.failure != nil, !form.isChecking {
+                if form.canSaveAnyway {
                     Button(MailWords.saveAnyway) { Task { _ = await form.saveAnyway() } }.help(MailWords.saveAnywayHelp)
                 }
             }

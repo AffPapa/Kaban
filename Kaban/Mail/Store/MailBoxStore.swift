@@ -106,6 +106,14 @@ struct MailPinned: Sendable, Hashable {
 private struct MailBoxFile: Codable {
     var version = 1
     var boxes: [MailBox] = []
+    /// Смена пароля пишется в свободное место. Выбор активной записи и адрес
+    /// сервера попадают на диск одной атомарной заменой boxes.json.
+    var alternateKeys = Set<UUID>()
+
+    func passwordKey(_ id: UUID, spare: Bool = false) -> String {
+        MailBox.secretKey(id) + (alternateKeys.contains(id) != spare ? ".alternate" : "")
+    }
+
     var views: [String: MailViewSettings] = [:]
 
     init() {}
@@ -114,6 +122,7 @@ private struct MailBoxFile: Codable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
         boxes = try c.decode([MailBox].self, forKey: .boxes)
+        alternateKeys = try c.decodeIfPresent(Set<UUID>.self, forKey: .alternateKeys) ?? []
         views = try c.decodeIfPresent([String: MailViewSettings].self, forKey: .views) ?? [:]
     }
 }
@@ -285,40 +294,46 @@ final class MailBoxStore: ObservableObject {
         try change([box.id]) { $0 = box }
     }
 
+    struct PasswordRollbackFailure: Error {}
+
     /// Пустое поле при исправлении ящика оставляет пароль прежним. До согласия Связки новый сервер не публикуем.
     func update(_ box: MailBox, replacingPassword password: MailSecret) throws {
         guard !password.isEmpty else { return try update(box) }
         try requireUnlocked()
-        guard self.box(box.id) != nil else { throw MailError(.other, detail: "box is not in the list") }
-        let key = box.secretKey
-        let previous: String?
-        switch secrets.lookup(key) {
-        case .value(let value): previous = value
-        case .missing: previous = nil
-        case .unavailable: throw MailError(.other, detail: "previous password unavailable")
+        var file = loaded()
+        let id = box.id
+        guard let index = file.boxes.firstIndex(where: { $0.id == id }) else {
+            throw MailError(.other, detail: "box is not in the list")
         }
-        guard secrets.set(key, password.reveal) else { throw MailError(.other, detail: "keychain did not accept the password") }
+        let current = file.passwordKey(id), spare = file.passwordKey(id, spare: true)
+        if case .unavailable = secrets.lookup(current) {
+            throw MailError(.other, detail: "previous password unavailable")
+        }
+        try writePassword(password, key: spare)
+        file.boxes[index] = box
+        if !file.alternateKeys.insert(id).inserted { file.alternateKeys.remove(id) }
         do {
-            try update(box)
+            try save(file)
         } catch {
-            if !secrets.set(key, previous) {
-                passwordMarks[box.id, default: 0] += 1
-                revision += 1
-                throw MailError(.other, detail: "password rollback failed")
-            }
+            guard secrets.set(spare, nil) else { throw PasswordRollbackFailure() }
             throw error
         }
-        passwordMarks[box.id, default: 0] += 1
-        revision += 1
+        passwordMarks[id, default: 0] += 1
+        _ = secrets.set(current, nil)
+    }
+
+    /// Общая точка записи для смены пароля и исправления ящика. Оповещает вызывающий после сохранения.
+    private func writePassword(_ password: MailSecret, key: String) throws {
+        guard secrets.set(key, password.isEmpty ? nil : password.reveal) else {
+            throw MailError(.other, detail: "keychain did not accept the password")
+        }
     }
 
     /// Сменить пароль ящика (только Связка ключей; файл не меняется).
     func setPassword(_ password: MailSecret, for id: UUID) throws {
         try requireUnlocked()
         guard loaded().boxes.contains(where: { $0.id == id }) else { throw MailError(.other, detail: "box is not in the list") }
-        guard secrets.set(MailBox.secretKey(id), password.isEmpty ? nil : password.reveal) else {
-            throw MailError(.other, detail: "keychain did not accept the password")
-        }
+        try writePassword(password, key: loaded().passwordKey(id))
         passwordMarks[id, default: 0] += 1
         revision += 1
     }
@@ -380,7 +395,10 @@ final class MailBoxStore: ObservableObject {
         let wanted = Set(ids)
         var gone: Set<UUID> = []
         for b in file.boxes where wanted.contains(b.id) {
-            if secrets.set(b.secretKey, nil) { gone.insert(b.id) }
+            if secrets.set(file.passwordKey(b.id, spare: true), nil), secrets.set(file.passwordKey(b.id), nil) {
+                gone.insert(b.id)
+                file.alternateKeys.remove(b.id)
+            }
         }
         let kept = wanted.intersection(file.boxes.map(\.id)).subtracting(gone)
         if !gone.isEmpty {
@@ -429,7 +447,7 @@ final class MailBoxStore: ObservableObject {
     /// Все ящики — для очереди синхронизации, и при запертом Kaban.
     func syncBoxes() -> [MailBox] { loaded().boxes }
     /// Пароль ящика для входа на сервер — и при запертом Kaban. В память надолго не класть.
-    func syncPassword(for id: UUID) -> MailSecret? { secrets.get(MailBox.secretKey(id)).map(MailSecret.init) }
+    func syncPassword(for id: UUID) -> MailSecret? { secrets.get(loaded().passwordKey(id)).map(MailSecret.init) }
     /// Записать состояния ящиков после прохода — одной записью файла.
     /// Сменилось только время проверки (ящик как работал, так и работает) — оно обновляется в памяти, а файл и экран
     /// не трогаются: иначе каждый проход каждого ящика переписывал бы весь список и перерисовывал его. В файл такое время

@@ -230,7 +230,13 @@ final class PultBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
     /// не сменилось, ничего не тронет.
     func showAhead(_ pane: ControlPane) {
         guard Self.showsAhead, presented != pane else { return }
-        show(PaneTop.declared[pane] ?? .none, pane: pane)
+        let cached = PaneTop.declared[pane]
+        show(cached ?? .none, pane: pane)
+        // Ширина сегментов уже изменилась, а AppKit иногда оставляет в первом
+        // кадре рамки прежнего раздела. Сверяем их до следующего прохода SwiftUI.
+        if cached != nil, let window = toolbarWindow, window.toolbar === toolbar, window.isVisible {
+            window.layoutIfNeeded()
+        }
     }
 
     /// Объявление текущего раздела: кнопки, «+», поиск. Раздел не на экране сюда ничего не отдаёт (`\.paneOnScreen`).

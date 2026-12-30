@@ -103,7 +103,7 @@ While you have few profiles, First steps are shown on Home and above the table: 
 
 ## Kaban Hub
 
-Everything is managed in one window, Kaban Hub: press <kbd>⇧⌘P</kbd>, click Hub in the window toolbar, or choose Profiles → Kaban Hub. The sidebar is arranged by task: Home and Inbox, profiles with their groups, lists, stages and tags, then Web, Writing, Mail and Tools — the full order is in [Hub sidebar](#guide-pultsidebar). Settings are at <kbd>⌘,</kbd> or the gear in the window toolbar: they open as a tab in the browser window, shared by all profiles (a list of sections on the left, search on top). To get the old separate window, turn on Settings → Advanced → “Settings in a separate window”, or hold ⌥ on the Settings… menu item. From a profile window, <kbd>⇧⌘P</kbd> and the Hub button take you to that profile; from anywhere else Kaban Hub opens where you left it. All sections are also in the Tools menu.
+Everything is managed in one window, Kaban Hub: press <kbd>⇧⌘P</kbd>, click Hub in the window toolbar, or choose Profiles → Kaban Hub. The sidebar is arranged by task: Home and Inbox, profiles with their groups, lists, stages and tags, then Web, Writing, Mail and Tools — the full order is in [Hub sidebar](#guide-pultsidebar). On a normal launch, Kaban Hub opens above restored browser windows. Press <kbd>⌘,</kbd> or click the gear. Settings open in the Hub when it is active and in a tab when a profile window is active. For a separate window, hold ⌥ when choosing Settings… or turn on Settings → Advanced → Settings in a separate window. From a profile window, <kbd>⇧⌘P</kbd> and the Hub button take you to that profile; from anywhere else Kaban Hub opens where you left it. All sections are also in the Tools menu.
 
 **Home** is where Kaban starts: a page of blocks — profiles, things to do, documents, email. How it is arranged, and how to put the profiles table back on it, is in [Home](#guide-home).
 
@@ -890,6 +890,10 @@ When you close a profile’s last window, Kaban notes when its sign-ins to well-
 
 ## Assign proxies to many profiles at once
 
+### Before applying a batch
+
+Check the list of profiles and the proposed proxy for each row. When an open profile keeps a proxy, another assignment may also be skipped to avoid a conflict. Removing a proxy from an open or waiting profile asks for confirmation before a direct connection. Cancel to keep the entire selection unchanged.
+
 1. Kaban Hub → Proxies → Assign to Profiles…. Select profiles on the left: No proxy selects everyone without one. Select proxies on the right.
 2. Choose “How to assign”: In Order, One for Several Profiles or Random. The new proxy is shown in each profile’s row before you click anything.
 3. Checkboxes: “Free proxies only”, “Skip profiles that already have a proxy” and “Keep each profile’s country” — a profile that used Germany only gets a German proxy. Who misses out, and which countries are short, is shown before you click.
@@ -958,6 +962,22 @@ An Octo Browser export file and a Multilogin .zip archive are encrypted, and onl
 <a name="guide-backup"></a>
 
 ## Backing up Kaban data and restoring it
+
+### Where to find your files
+
+In Finder, press **⇧⌘G**. For a build from this repository, enter `~/Library/Containers/com.github.affpapa.kaban/Data/Library/Application Support/Kaban/`. The original app uses `app.kaban.browser` and the test build uses `app.kaban.browser.dev`. The container depends on the build. Quit the app before copying files.
+
+| Location | Contents |
+|---|---|
+| `kaban.sqlite` | Profiles, groups, bookmarks, history, settings and proxy metadata |
+| `Documents/shared` | Working copies of text documents and spreadsheets |
+| `Notes/shared` and `Notes/profiles` | Markdown files and their labels, colors and pin state |
+| `Mail` and `TempMail` | Local mail data and cached messages |
+| `Backups` | Scheduled database backups |
+| macOS Keychain | Site, mailbox and proxy passwords |
+| WebKit | Cookies and website data by profile |
+
+**Before changing Macs**, export documents and notes separately. Use the profile transfer command for cookies. Store your encrypted backup outside the Mac and keep its password separately. Temporary addresses and incoming messages also live on the temporary mail service.
 
 A backup is one file with everything you’ve set up in Kaban. Settings → Backup → Back Up Now… (or <kbd>⌘K</kbd> → Back Up Kaban Data…). Choose where to save the file and set a password. The password can’t be recovered: if you forget it, the backup won’t open. Before saving a backup, Kaban asks for Touch ID or this Mac’s password: a backup holds all website and proxy passwords and setup keys for sign-in codes. The same applies when you set, change or remove the Password for Scheduled Backups. A password made only of digits is not accepted for a backup.
 

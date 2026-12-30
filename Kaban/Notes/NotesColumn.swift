@@ -286,13 +286,13 @@ struct NoteCardMenu: View {
 
     var body: some View {
         Button("Открыть") { state.show(card.id) }
-        Button(card.pinned ? "Открепить" : "Закрепить") { NoteStore.shared.setPinned(card.id, !card.pinned) }
+        Button(card.pinned ? "Открепить" : "Закрепить") { NotesActions.pin(card.id, !card.pinned, in: controller.value?.window) }
         Menu("Цвет") {
             ForEach(NoteColor.allCases, id: \.self) { c in
-                Button { NoteStore.shared.setColor(card.id, c) } label: { Text(verbatim: (card.color == c ? "✓ " : "") + NoteWords.color(c)) }
+                Button { NotesActions.color(card.id, c, in: controller.value?.window) } label: { Text(verbatim: (card.color == c ? "✓ " : "") + NoteWords.color(c)) }
             }
             Divider()
-            Button("Без цвета") { NoteStore.shared.setColor(card.id, nil) }.disabled(card.color == nil)
+            Button("Без цвета") { NotesActions.color(card.id, nil, in: controller.value?.window) }.disabled(card.color == nil)
         }
         Divider()
         Button("Экспортировать…") { NotesActions.exportAsk(card.id, window: controller.value?.window) }
@@ -322,10 +322,10 @@ struct NoteEditorPane: View {
                 }
                 .buttonStyle(.hitBorderless).help("К списку заметок").accessibilityLabel("Назад к списку заметок")
                 Spacer(minLength: 4)
-                Button { NoteStore.shared.setPinned(id, card?.pinned != true) } label: { Image(systemName: card?.pinned == true ? "pin.fill" : "pin") }
+                Button { NotesActions.pin(id, card?.pinned != true, in: controller.value?.window) } label: { Image(systemName: card?.pinned == true ? "pin.fill" : "pin") }
                     .buttonStyle(.hitBorderless).help(card?.pinned == true ? "Открепить" : "Закрепить вверху списка")
                     .accessibilityLabel(card?.pinned == true ? "Открепить" : "Закрепить")
-                Button { NotesActions.popUpColorMenu(id) } label: {
+                Button { NotesActions.popUpColorMenu(id, in: controller.value?.window) } label: {
                     Image(systemName: NoteWords.colorSymbol(card?.color)).foregroundStyle(card?.color.map { Color(nsColor: NoteWords.nsColor($0)) } ?? Color.secondary)
                 }
                 .buttonStyle(.hitBorderless).help("Цвет-метка: полоска слева у заметки в списке").accessibilityLabel("Цвет-метка")
@@ -459,6 +459,19 @@ struct NoteEditorHost: NSViewRepresentable {
 
 @MainActor
 enum NotesActions {
+    /// Отказ записи свойств оставляет выбор, фильтр и редактор на месте.
+    static func reportMetadataFailure(in window: NSWindow?) {
+        Toast.show(verbatim: NoteWords.refusal(.failed), in: window, isError: true)
+    }
+
+    static func pin(_ id: NoteID, _ on: Bool, in window: NSWindow?) {
+        if !NoteStore.shared.setPinned(id, on) { reportMetadataFailure(in: window) }
+    }
+
+    static func color(_ id: NoteID, _ color: NoteColor?, in window: NSWindow?) {
+        if !NoteStore.shared.setColor(id, color) { reportMetadataFailure(in: window) }
+    }
+
     static func report(_ r: NoteTransfer.Report, in window: NSWindow?) {
         if r.refused.isEmpty {
             Toast.show(verbatim: String(localized: "Добавлено заметок: \(r.added.count)"), in: window)
@@ -608,17 +621,17 @@ enum NotesActions {
 
     static func popUpNoteMenu(_ id: NoteID, state: NotesWindowState, in wc: BrowserWindowController?) { popUp(noteMenu(id, state: state, in: wc)) }
 
-    static func popUpColorMenu(_ id: NoteID) {
+    static func popUpColorMenu(_ id: NoteID, in window: NSWindow?) {
         let m = NSMenu(), now = NoteStore.shared.card(id)?.color
         for c in NoteColor.allCases {
-            let it = ClosureMenuItem(plain: NoteWords.color(c)) { NoteStore.shared.setColor(id, c) }
+            let it = ClosureMenuItem(plain: NoteWords.color(c)) { NotesActions.color(id, c, in: window) }
             it.state = now == c ? .on : .off
             let dot = NSImage(size: NSSize(width: 12, height: 12), flipped: false) { r in NoteWords.nsColor(c).setFill(); NSBezierPath(ovalIn: r.insetBy(dx: 1, dy: 1)).fill(); return true }
             it.image = dot
             m.addItem(it)
         }
         m.addItem(.separator())
-        m.addItem(ClosureMenuItem(plain: String(localized: "Без цвета")) { NoteStore.shared.setColor(id, nil) })
+        m.addItem(ClosureMenuItem(plain: String(localized: "Без цвета")) { NotesActions.color(id, nil, in: window) })
         popUp(m)
     }
 

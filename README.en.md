@@ -6,6 +6,8 @@
 
 Use several accounts on the same website at once. Each Kaban profile opens in its own WebKit window with separate cookies and website data. The control center brings together profiles, tabs, documents, notes and mail.
 
+![Spreadsheet editor in Kaban for Mac](docs/images/sheet-en.png)
+
 ## Your first five minutes
 
 1. Create a profile called “Project A” and open a website.
@@ -36,6 +38,8 @@ Run these commands from the repository root.
 xcodegen generate
 open Kaban.xcodeproj
 ```
+
+Xcode is configured for local signing. A paid developer membership is unnecessary for this local build.
 
 In Xcode, choose the **Kaban** scheme and **My Mac**. If Xcode asks for a signing team, select your own under **Signing & Capabilities**. Press **⌘B** to build or **⌘R** to run.
 

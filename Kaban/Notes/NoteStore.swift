@@ -300,18 +300,24 @@ final class NoteStore: ObservableObject {
 
     // MARK: Метки
 
-    func setPinned(_ id: NoteID, _ on: Bool) {
-        guard var c = card(id), c.pinned != on else { return }
-        guard changeMeta(id, { $0.pin = on ? true : nil }) else { return }
+    @discardableResult
+    func setPinned(_ id: NoteID, _ on: Bool) -> Bool {
+        guard var c = card(id) else { return false }
+        guard c.pinned != on else { return true }
+        guard changeMeta(id, { $0.pin = on ? true : nil }) else { return false }
         c.pinned = on
         put(c)
+        return true
     }
 
-    func setColor(_ id: NoteID, _ color: NoteColor?) {
-        guard var c = card(id), c.color != color else { return }
-        guard changeMeta(id, { $0.color = color }) else { return }
+    @discardableResult
+    func setColor(_ id: NoteID, _ color: NoteColor?) -> Bool {
+        guard var c = card(id) else { return false }
+        guard c.color != color else { return true }
+        guard changeMeta(id, { $0.color = color }) else { return false }
         c.color = color
         put(c)
+        return true
     }
 
     /// Ярлык как он хранится: без переносов и краевых пробелов, не длиннее предела; пустой — nil.

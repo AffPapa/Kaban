@@ -126,7 +126,15 @@ final class NotesPult: ObservableObject {
     func toggleLabel(_ id: NoteID, _ label: String) {
         guard let c = NoteStore.shared.card(id) else { return }
         let has = c.labels.contains { $0.lowercased() == label.lowercased() }
-        NoteStore.shared.setLabels(id, has ? c.labels.filter { $0.lowercased() != label.lowercased() } : c.labels + [label])
+        setLabels(id, has ? c.labels.filter { $0.lowercased() != label.lowercased() } : c.labels + [label])
+    }
+
+    func setLabels(_ id: NoteID, _ labels: [String]) {
+        guard labels.count <= NoteLimit.labels else {
+            Toast.show(verbatim: String(localized: "У заметки уже \(NoteLimit.labels) ярлыков — больше не добавить"), in: window, isError: true)
+            return
+        }
+        guard NoteStore.shared.setLabels(id, labels) else { return NotesActions.reportMetadataFailure(in: window) }
         dropStaleLabel()
     }
 
@@ -140,7 +148,7 @@ final class NotesPult: ObservableObject {
         let known = NoteStore.shared.labels(in: .shared).filter { l in !c.labels.contains { $0.lowercased() == l.lowercased() } }
         InlinePrompt.show(title: String(localized: "Новый ярлык"), placeholder: String(localized: "Например: работа"), suggestions: known) { text in
             guard let c = NoteStore.shared.card(id), let l = NoteStore.cleanLabel(text) else { return }
-            NoteStore.shared.setLabels(id, c.labels + [l])
+            self.setLabels(id, c.labels + [l])
         }
     }
 
@@ -367,7 +375,7 @@ private struct NotesPultCard: View {
             .buttonStyle(.hitPlain)
             .onHover { hovered = $0 }
             .contextMenu {
-                Button(card.pinned ? "Открепить" : "Закрепить") { NoteStore.shared.setPinned(card.id, !card.pinned) }
+                Button(card.pinned ? "Открепить" : "Закрепить") { NotesActions.pin(card.id, !card.pinned, in: model.window) }
                 Button(card.archived ? "Вернуть из архива" : "В архив") { model.setArchived(card.id, !card.archived) }
                 Divider()
                 Button("Сделать документом") { model.makeDocument(card.id) }
@@ -431,8 +439,8 @@ private struct NotesPultEditor: View {
                 }
                 .frame(height: 24)
                 Spacer(minLength: 4)
-                tool(card.pinned ? "pin.fill" : "pin", card.pinned ? "Открепить" : "Закрепить вверху списка") { NoteStore.shared.setPinned(id, !card.pinned) }
-                Button { NotesActions.popUpColorMenu(id) } label: {
+                tool(card.pinned ? "pin.fill" : "pin", card.pinned ? "Открепить" : "Закрепить вверху списка") { NotesActions.pin(id, !card.pinned, in: model.window) }
+                Button { NotesActions.popUpColorMenu(id, in: model.window) } label: {
                     Image(systemName: NoteWords.colorSymbol(card.color)).font(.system(size: 13))
                         .foregroundStyle(card.color.map { Color(nsColor: NoteWords.nsColor($0)) } ?? Color.primary).frame(width: 26, height: 24)
                 }
@@ -554,7 +562,7 @@ enum NotesPultMenus {
         }
         if m.numberOfItems > 0 { m.addItem(.separator()) }
         m.addItem(ClosureMenuItem(plain: String(localized: "Новый ярлык…")) { model.askNewLabel(id) })
-        let clear = ClosureMenuItem(plain: String(localized: "Убрать все ярлыки")) { NoteStore.shared.setLabels(id, []); model.dropStaleLabel() }
+        let clear = ClosureMenuItem(plain: String(localized: "Убрать все ярлыки")) { model.setLabels(id, []) }
         clear.isEnabled = !mine.isEmpty
         m.addItem(clear)
         return m
