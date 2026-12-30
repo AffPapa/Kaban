@@ -8,6 +8,17 @@ final class QuickOpenModel: ObservableObject {
     /// Выбор профиля для ссылки (`LinkInProfile`): в списке одни профили, ответа счёта и «Интернета» нет.
     let linkURL: URL?
     private(set) var index: QuickOpenIndex
+    private var local: QuickOpenLocal?
+    @Published var searching = false
+    @Published var filter = QuickOpenFilter.all {
+        didSet {
+            guard filter != oldValue, let local else { return }
+            local.select(filter)
+            index = local.index
+            recompute()
+        }
+    }
+    var choices: [QuickOpenFilter] { local?.choices ?? [] }
     @Published var query = "" { didSet { if query != oldValue { recompute() } } }
     @Published private(set) var sections: [QuickOpenSection] = []
     /// Пункты подряд (как их проходят стрелки).
@@ -31,7 +42,49 @@ final class QuickOpenModel: ObservableObject {
 
     var selected: QuickOpenItem? { flat.indices.contains(selection) ? flat[selection] : nil }
 
+    func beginLocal() {
+        guard linkURL == nil, scope.isControlCenter || scope.dataProfileID != nil,
+              KabanLock.shared.isOpen else { return }
+        local = QuickOpenLocal(scope: scope, source: index)
+        recompute()
+    }
+
+    func endLocal() {
+        local?.cancel()
+        local = nil
+        searching = false
+    }
+
+    /// Не сдвигать выбор стрелками при приходе второго ответа. Поиск в сети остаётся внизу.
+    func appendLocal(_ items: [QuickOpenItem], to group: QuickOpenGroup) {
+        guard !items.isEmpty else { return }
+        let previous = selected
+        var result = sections
+        if layoutQuery != nil {
+            result.removeAll { $0.group != .answer && $0.group != .web }
+            layoutQuery = nil
+        }
+        if let at = result.firstIndex(where: { $0.group == group }) {
+            let list = result[at].items + items
+            result[at] = QuickOpenSection(group: group, items: list)
+        } else {
+            let at = result.firstIndex { section in
+                if section.group == .web {
+                    if case .search = section.items.first?.action { return true }
+                    return false
+                }
+                return section.group > group
+            } ?? result.count
+            result.insert(QuickOpenSection(group: group, items: items), at: at)
+        }
+        sections = result
+        flat = sections.flatMap(\.items)
+        if selection == 0, previous?.group == .web, case .search = previous?.action { return }
+        selection = flat.firstIndex { $0.id == previous?.id } ?? 0
+    }
+
     private func recompute() {
+        searching = false
         var found = index.search(query)
         layoutQuery = nil
         if found.isEmpty, let other = QuickOpenText.otherLayout(query) {
@@ -39,6 +92,18 @@ final class QuickOpenModel: ObservableObject {
             if !alt.isEmpty { found = alt; layoutQuery = other }
         }
         if linkURL != nil { sections = found; flat = found.flatMap(\.items); selection = 0; return }
+        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let i = found.firstIndex(where: { $0.group == .materials }) {
+            let recent = found.remove(at: i)
+            found.insert(recent, at: 0)
+        }
+        if filter != .all {
+            sections = found
+            flat = found.flatMap(\.items)
+            selection = 0
+            local?.search(self)
+            return
+        }
         let web = QuickOpenSources.web(query: query, profile: scope.dataProfileID)
         if !web.items.isEmpty {
             let s = QuickOpenSection(group: .web, items: web.items)
@@ -48,6 +113,7 @@ final class QuickOpenModel: ObservableObject {
         sections = found
         flat = found.flatMap(\.items)
         selection = 0
+        local?.search(self)
     }
 
     func move(_ delta: Int) {
@@ -84,12 +150,23 @@ final class QuickOpenModel: ObservableObject {
 
     func activate(alternate: Bool) {
         guard let item = selected else { AppFocus.beep(); return }
+        // Когда первым пока стоит поисковик, Ввод не отправляет ему незаконченный местный запрос.
+        if searching, selection == 0, case .search = item.action { AppFocus.beep(); return }
         dismiss()
         perform(item, alternate)
     }
 
     /// Команды поля ввода. true — обработали сами.
+    var webNeedsCommand: Bool {
+        if local != nil, case .search = selected?.action { return true }
+        return false
+    }
+
     func handle(_ command: Selector, modifiers: NSEvent.ModifierFlags = []) -> Bool {
+        // Ввод в местном поиске сам по себе не отправляет текст поисковику даже после пустой выдачи.
+        if command == #selector(NSResponder.insertNewline(_:)), !modifiers.contains(.command), webNeedsCommand {
+            return true
+        }
         switch command {
         case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.insertTab(_:)): move(1)
         case #selector(NSResponder.moveUp(_:)), #selector(NSResponder.insertBacktab(_:)): move(-1)
@@ -114,7 +191,7 @@ final class QuickOpenModel: ObservableObject {
         case .linkInProfile: return String(localized: "Выбрать профиль…")
         case .openLink: return String(localized: "Открыть в профиле")
         case .profile: return String(localized: "Открыть окно")
-        case .page, .help: return String(localized: "Открыть")
+        case .page, .help, .message: return String(localized: "Открыть")
         case .command: return String(localized: "Выполнить")
         case .list: return String(localized: "Показать список")
         case .search: return String(localized: "Искать")
@@ -131,7 +208,7 @@ final class QuickOpenModel: ObservableObject {
         case .profile: return String(localized: "Показать в пульте")
         case .page, .search, .address: return scope.isControlCenter ? nil : String(localized: "В новой вкладке")
         case .openLink(let url, _): return LinkRules.commonSite([url]) == nil ? nil : String(localized: "Открыть и запомнить сайт")
-        case .tab, .reopen, .linkInProfile, .command, .list, .proxy, .help, .copy: return nil
+        case .tab, .reopen, .linkInProfile, .command, .message, .list, .proxy, .help, .copy: return nil
         }
     }
 

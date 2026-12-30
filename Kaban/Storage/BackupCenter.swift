@@ -19,21 +19,21 @@ enum BackupPasswordRules {
 /// — настройки (расписание, сколько копий хранить, когда была последняя) — в таблице настроек базы, как остальные;
 /// — пароль копий по расписанию — в Связке ключей (`backup.password`); без него в копию по расписанию пароли сайтов
 ///   и прокси не кладутся;
-/// — копии по расписанию и копии «перед заменой» — в папке `Backups` внутри данных программы (новых прав песочницы
-///   не нужно; запомнить папку, выбранную человеком, нельзя без права на закладки, которого у программы нет).
+/// — копии «перед заменой» всегда внутри Kaban. Для расписания можно выбрать свою папку, только с шифрованием.
 /// Подтверждение владельца Mac (Touch ID или пароль этого Mac) — перед копией с паролями кнопкой, перед сменой и
 /// снятием пароля копий по расписанию и перед заменой данных из копии. Спрашивается здесь, а не в листах: обойти
 /// его другим путём по интерфейсу нельзя. От настроек в базе (выключатель Touch ID в «Паролях», замок) оно не зависит.
 /// В тестах цикл расписания не запускается — шаги зовут явно, часы и папки подменяются.
 @MainActor
 final class BackupCenter: ObservableObject {
-    static let shared = BackupCenter()
+    static let shared = BackupCenter(destination: BackupDestination(defaults: .standard))
 
     enum Key {
         static let schedule = "backup.schedule"
         static let keep = "backup.keep"
         static let lastAt = "backup.lastAt"
         static let lastFailed = "backup.lastFailed"
+        static let partialAt = "backup.externalPartialAt"
         /// Когда последний раз сделали копию кнопкой («Сделать копию сейчас…») и когда спрятали напоминание о копии.
         static let lastManualAt = "backup.lastManualAt"
         static let reminderHiddenAt = "backup.reminderHiddenAt"
@@ -56,6 +56,8 @@ final class BackupCenter: ObservableObject {
     private let databaseProvider: () -> AppDatabase
     private let secretsProvider: () -> SecretStore
     private let sourceProvider: () -> BackupSource
+    private let profilesProvider: () -> ProfileStore
+    let destination: BackupDestination
     let folder: URL
     let stageFolder: URL
     // Подменяется в тестах.
@@ -76,7 +78,11 @@ final class BackupCenter: ObservableObject {
     /// По умолчанию — база и Связка ключей программы. Под автотестами база программы живёт в памяти: снимок
     /// снимается с открытого соединения.
     init(database: (() -> AppDatabase)? = nil, secrets: (() -> SecretStore)? = nil, source: (() -> BackupSource)? = nil,
-         folder: URL = BackupFolder.url, stageFolder: URL = BackupRestore.stageFolder) {
+         folder: URL = BackupFolder.url, stageFolder: URL = BackupRestore.stageFolder,
+         profiles: (() -> ProfileStore)? = nil, destination: BackupDestination = BackupDestination()) {
+        self.destination = destination
+        destination.managedDirectories = [folder, stageFolder, AppPaths.support]
+        profilesProvider = profiles ?? { BrowserApp.shared.profiles }
         databaseProvider = database ?? { BrowserApp.shared.database }
         secretsProvider = secrets ?? { BrowserApp.shared.secrets }
         sourceProvider = source ?? {
@@ -146,7 +152,9 @@ final class BackupCenter: ObservableObject {
     }
 
     /// Последняя попытка копии по расписанию не удалась (следующая — при ближайшей проверке).
-    var lastFailed: Bool { database.setting(Key.lastFailed) == "1" }
+    var lastPartial: Bool { database.setting(Key.lastFailed) == "partial" }
+    var lastFailed: Bool { database.setting(Key.lastFailed) == "1" || lastPartial }
+    var canChangePassword: Bool { !working && !PendingRestore.isPending(in: stageFolder) }
 
     // MARK: Пароль копий по расписанию
 
@@ -164,9 +172,9 @@ final class BackupCenter: ObservableObject {
     /// в копии по расписанию уходят все пароли сайтов и прокси, а задать его мог бы любой, кто сел за незапертый Mac.
     @discardableResult
     func setPassword(_ password: String) async -> PasswordChange {
-        guard BackupPasswordRules.acceptable(password) else { return .refused }
+        guard canChangePassword, BackupPasswordRules.acceptable(password) else { return .refused }
         guard await confirmOwner(String(localized: "задать пароль копий базы по расписанию")) else { return .notConfirmed }
-        guard secrets.set(Key.password, password), secrets.get(Key.password) == password else { return .refused }
+        guard canChangePassword, !KabanLock.shared.isLocked, secrets.set(Key.password, password), secrets.get(Key.password) == password else { return .refused }
         objectWillChange.send()
         Task { @MainActor [weak self] in await self?.copyAfterPassword() }
         return .saved
@@ -175,7 +183,9 @@ final class BackupCenter: ObservableObject {
     /// Убрать пароль копий по расписанию — тоже с подтверждением. false — не подтверждено, пароль остался.
     @discardableResult
     func removePassword() async -> Bool {
+        guard canChangePassword, !destination.isCustom else { return false }
         guard await confirmOwner(String(localized: "убрать пароль копий базы по расписанию")) else { return false }
+        guard canChangePassword, !destination.isCustom else { return false }
         secrets.set(Key.password, nil)
         objectWillChange.send()
         return true
@@ -209,6 +219,22 @@ final class BackupCenter: ObservableObject {
 
     // MARK: Копии в папке
 
+    /// Сменить место записи может только владелец. Вне Kaban файлы всегда закрыты паролем.
+    func selectFolder(_ url: URL?) async throws {
+        guard !working, !PendingRestore.isPending(in: stageFolder) else { throw BackupError.writeFailed }
+        working = true
+        defer { working = false }
+        guard await confirmOwner(String(localized: "изменить папку копий по расписанию")),
+              !KabanLock.shared.isLocked else { throw BackupError.notConfirmed }
+        if url != nil, !hasPassword { throw BackupError.keychainUnavailable }
+        do { try destination.select(url) } catch { throw BackupError.writeFailed }
+        // Первую копию в новом месте сделаем сразу, даже если в прежнем она была сегодня.
+        database.setSetting(Key.lastAt, nil)
+        database.setSetting(Key.partialAt, nil)
+        database.setSetting(Key.lastFailed, nil)
+    }
+
+    /// Статистика внутренних копий. Папку человека не просматриваем и не чистим.
     var copies: [BackupFolder.Entry] { BackupFolder.list(in: folder) }
 
     /// Чистка после записи копии `fresh`: её саму чистка не удаляет никогда.
@@ -225,12 +251,14 @@ final class BackupCenter: ObservableObject {
     var statusText: String? {
         let all = copies
         var parts: [String] = []
-        if lastFailed, schedule != .off {
+        if lastPartial, schedule != .off {
+            parts.append(String(localized: "Копия сохранена без части паролей. Kaban повторит попытку в течение часа."))
+        } else if lastFailed, schedule != .off {
             parts.append(String(localized: "Копия по расписанию не удалась — Kaban попробует снова в течение часа."))
         } else if let lastAt, schedule != .off {
             parts.append(String(localized: "Последняя копия по расписанию: \(Self.dateText(lastAt))."))
         }
-        if !all.isEmpty {
+        if !all.isEmpty, !destination.isCustom {
             let size = ByteCountFormatter.string(fromByteCount: Int64(all.reduce(0) { $0 + $1.size }), countStyle: .file)
             parts.append(String(localized: "Копий в папке: \(all.count), \(size)."))
         }
@@ -251,19 +279,31 @@ final class BackupCenter: ObservableObject {
 
     // MARK: Сделать копию
 
+    private struct AlreadySavedPartial: Error {}
+
     /// Копия в папку копий. `key` nil — без пароля и без записей Связки ключей.
     @discardableResult
     func makeInFolder(_ reason: BackupFile.Reason, key: ProfileCipher.Key?) async throws
         -> (url: URL, manifest: BackupFile.Manifest, unreadableKeys: [String]) {
+        let external = reason == .schedule && destination.isCustom
+        if external, key == nil { throw BackupError.keychainUnavailable }
+        let access = external ? try await destination.openScheduled() : nil
+        defer { access?.stop() }
         let at = now()
         let product = try await BackupMaker.make(source: sourceProvider(), secrets: secrets, key: key, reason: reason, now: at)
-        let dir = folder
+        let dir = access?.url ?? folder
         // Копия по расписанию без части паролей пишется под своим именем: прежнюю полную она не вытесняет.
         let kind = reason == .schedule && !product.unreadableKeys.isEmpty ? BackupFolder.Kind.partial : BackupFolder.Kind(reason)
+        // В папке человека не удаляем файлы. Как только все пароли доступны, полная
+        // копия пишется сразу. Повторную неполную сохраняем не чаще выбранного срока.
+        if external, !product.unreadableKeys.isEmpty, let raw = database.setting(Key.partialAt),
+           let stamp = Double(raw), !schedule.isDue(last: Date(timeIntervalSince1970: stamp), now: at) {
+            throw AlreadySavedPartial()
+        }
         let url = try await Task.detached(priority: .utility) {
-            try BackupFolder.write(product.data, kind: kind, at: at, in: dir)
+            try BackupFolder.write(product.data, kind: kind, at: at, in: dir, createDirectory: !external)
         }.value
-        prune(keeping: url)
+        if !external { prune(keeping: url) }
         objectWillChange.send()
         return (url, product.manifest, product.unreadableKeys)
     }
@@ -339,7 +379,7 @@ final class BackupCenter: ObservableObject {
         }
     }
 
-    var isDue: Bool { !working && !PendingRestore.isPending(in: stageFolder) && schedule.isDue(last: lastAt, now: now()) }
+    var isDue: Bool { !working && !PendingRestore.isPending(in: stageFolder) && (schedule != .off && lastFailed || schedule.isDue(last: lastAt, now: now())) }
 
     /// Пора — сделать копию по расписанию. Не удалось — отметка, следующая попытка при ближайшей проверке.
     @discardableResult
@@ -361,14 +401,53 @@ final class BackupCenter: ObservableObject {
         defer { working = false; objectWillChange.send() }
         do {
             let made = try await makeInFolder(.schedule, key: try await scheduleKey())
+            guard made.unreadableKeys.isEmpty else {
+                if destination.isCustom { database.setSetting(Key.partialAt, String(now().timeIntervalSince1970)) }
+                database.setSetting(Key.lastFailed, "partial")
+                return made.url
+            }
+            database.setSetting(Key.partialAt, nil)
             database.setSetting(Key.lastAt, String(now().timeIntervalSince1970))
             database.setSetting(Key.lastFailed, nil)
             return made.url
+        } catch is AlreadySavedPartial {
+            database.setSetting(Key.lastFailed, "partial")
+            return nil
         } catch {
             NSLog("Kaban: копия по расписанию не удалась")   // без подробностей: в журнал не пишем ни путей, ни содержимого
             database.setSetting(Key.lastFailed, "1")
             return nil
         }
+    }
+
+    // MARK: Возврат одного профиля
+
+    func restoreProfile(_ id: String, from opened: BackupRestore.Opened,
+                        cancelled: () -> Bool = { false }) async throws -> Profile {
+        guard !working, !PendingRestore.isPending(in: stageFolder),
+              let choice = opened.preview.profiles.first(where: { $0.id == id }) else { throw BackupError.stageFailed }
+        working = true
+        defer { working = false }
+        guard await confirmOwner(String(localized: "добавить профиль из копии базы")),
+              !KabanLock.shared.isLocked, !cancelled() else { throw BackupError.notConfirmed }
+        let file = opened.databaseFile, checksum = opened.databaseSHA256
+        var profile = try await Task.detached(priority: .userInitiated) {
+            try choice.read(file: file, checksum: checksum)
+        }.value
+        guard !KabanLock.shared.isLocked, !cancelled(), !Task.isCancelled,
+              !PendingRestore.isPending(in: stageFolder) else { throw BackupError.notConfirmed }
+        let store = profilesProvider()
+        guard store.dbHandle === database.db, !store.listUnread, store.profile(profile.id) == nil else {
+            throw BackupError.stageFailed
+        }
+        let taken = Set(store.profiles.map(\.name))
+        if taken.contains(profile.name) {
+            profile.name = ProfileCreator.freeName(prefix: profile.name, taken: taken, start: 2)
+        }
+        let last = store.profiles.map(\.sortOrder).max() ?? 0
+        profile.sortOrder = last == Int.max ? last : last + 1
+        guard store.save(profile) else { throw BackupError.stageFailed }
+        return profile
     }
 
     // MARK: Замена данных из копии

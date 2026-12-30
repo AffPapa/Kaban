@@ -15,6 +15,7 @@ struct BackupPreview: Equatable, Sendable {
     var secretCount: Int
     var unreadableSecrets: Int
     var schema: Int
+    var profiles: [BackupProfile] = []
 }
 
 /// Возврат данных из копии. Порядок такой, чтобы человек ни в какой миг не остался без данных:
@@ -104,7 +105,7 @@ enum BackupRestore {
             let m = contents.manifest
             let preview = BackupPreview(date: m.date, appVersion: m.appVersion, reason: m.reason, counts: checked.counts,
                                         hasSecrets: contents.secrets != nil, secretCount: contents.secrets?.count ?? 0,
-                                        unreadableSecrets: m.unreadableSecrets, schema: checked.schema)
+                                        unreadableSecrets: m.unreadableSecrets, schema: checked.schema, profiles: checked.profiles)
             // Сумма — после проверки: проверка возвращает файл в режим одного файла и может поправить его заголовок.
             guard let sum = BackupFile.sha256(file: file) else { throw BackupError.stageFailed }
             return Opened(preview: preview, databaseFile: file, secrets: contents.secrets, key: BackupFile.isBox(data) ? nil : key,
@@ -117,9 +118,10 @@ enum BackupRestore {
 
     /// База из копии: открывается, проходит проверку целостности, схема не новее нашей; таблицы и столбцы — не меньше,
     /// чем у базы этой версии, а триггеров и представлений, которых программа не создаёт, в ней нет.
-    static func validate(_ file: URL, currentSchema: Int) throws -> (counts: BackupFile.Counts, schema: Int) {
+    static func validate(_ file: URL, currentSchema: Int) throws -> (counts: BackupFile.Counts, schema: Int, profiles: [BackupProfile]) {
         var schema = 0
         var counts = BackupFile.Counts()
+        var profiles: [BackupProfile] = []
         do {
             let db = try SQLiteDatabase(path: file.path)
             // Чужой файл: функциям в его триггерах, представлениях и значениях по умолчанию не доверяем.
@@ -137,6 +139,7 @@ enum BackupRestore {
                 }
             }
             counts = BackupMaker.counts(db)
+            if schema >= 1, schema <= currentSchema { profiles = try BackupProfile.choices(db) }
             // Обратно в один файл: рядом не должно остаться журнала, который потом уехал бы отдельно от базы.
             try db.execute("PRAGMA journal_mode=DELETE")
         } catch let e as BackupError {
@@ -146,7 +149,7 @@ enum BackupRestore {
         }
         guard schema >= 1 else { throw BackupError.damaged }
         guard schema <= currentSchema else { throw BackupError.newerVersion }
-        return (counts, schema)
+        return (counts, schema, profiles)
     }
 
     /// Сверка с эталоном — пустой базой в памяти, доведённой теми же шагами до той же версии схемы:

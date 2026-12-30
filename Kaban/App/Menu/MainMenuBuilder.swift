@@ -89,8 +89,8 @@ enum MainMenuBuilder {
 
     private static func editMenu() -> NSMenu {
         let m = NSMenu()
-        m.addItem(item("Отменить", Selector(("undo:")), "z"))
-        m.addItem(item("Повторить", Selector(("redo:")), "z", [.command, .shift]))
+        m.addItem(item("Отменить", #selector(DocGridPane.undo(_:)), "z"))
+        m.addItem(item("Повторить", #selector(DocGridPane.redo(_:)), "z", [.command, .shift]))
         m.addItem(.separator())
         m.addItem(item("Вырезать", #selector(NSText.cut(_:)), "x"))
         m.addItem(item("Скопировать", #selector(NSText.copy(_:)), "c"))

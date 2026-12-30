@@ -35,6 +35,7 @@ enum QuickOpen {
         let m = QuickOpenModel(scope: scope, index: index, linkURL: linkURL) { [weak origin] item, alternate in
             QuickOpenRunner.run(item, alternate: alternate, scope: scope, origin: origin)
         }
+        m.beginLocal()
         let p = QuickOpenPanel(model: m)
         m.dismiss = { [weak p] in p?.close() }
         p.place(over: anchor)
@@ -52,6 +53,7 @@ enum QuickOpen {
 
     static func close() {
         let p = panel
+        model?.endLocal()
         panel = nil
         model = nil
         p?.close()
@@ -91,6 +93,9 @@ final class QuickOpenPanel: NSPanel, NSWindowDelegate {
         contentView = NSHostingView(rootView: QuickOpenView(model: model))
         setContentSize(Self.size)
         delegate = self
+        for event in [Notification.Name.kabanProfilesChanged, .kabanLockChanged] {
+            NotificationCenter.default.addObserver(self, selector: #selector(scopeChanged(_:)), name: event, object: nil)
+        }
     }
 
     override var canBecomeKey: Bool { true }
@@ -148,7 +153,16 @@ final class QuickOpenPanel: NSPanel, NSWindowDelegate {
         if closesOnResignKey && isVisible { close() }
     }
 
-    func windowWillClose(_ notification: Notification) { QuickOpen.panelClosed(self) }
+    @objc private func scopeChanged(_ note: Notification) {
+        if note.name == .kabanLockChanged || model.filter != .all { close() }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        NotificationCenter.default.removeObserver(self, name: .kabanLockChanged, object: nil)
+        NotificationCenter.default.removeObserver(self, name: .kabanProfilesChanged, object: nil)
+        model.endLocal()
+        QuickOpen.panelClosed(self)
+    }
 }
 
 /// Поле запроса. Стрелки, Ввод и Esc идут в модель, а не в редактор текста.
@@ -170,7 +184,7 @@ struct QuickOpenField: NSViewRepresentable {
         f.cell?.isScrollable = true
         f.lineBreakMode = .byTruncatingTail
         f.placeholderString = model.linkURL != nil ? String(localized: "Профиль для ссылки…") : model.scope.isControlCenter
-            ? String(localized: "Профиль, #номер, вкладка, документ, команда…")
+            ? String(localized: "Профиль, вкладка, письмо, документ, команда…")
             : String(localized: "Вкладка, профиль, #номер, история…")
         f.setAccessibilityLabel(String(localized: "Быстрый поиск"))
         f.setAccessibilityIdentifier("quickopen.field")

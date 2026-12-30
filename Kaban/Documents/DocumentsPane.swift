@@ -366,23 +366,24 @@ final class DocumentsModel: ObservableObject {
     func askRename(_ c: DocCard) { (newTitle, renaming) = (c.title, c) }
 
     func delete(_ id: UUID) {
-        if opened?.id == id { opened = nil }
         do {
             let c = try store.delete(id)
+            if opened?.id == id { opened = nil }
             thumbs.forget(id)   // миниатюра удалённого не остаётся; вернут — построится заново
             Self.offerRestore(c, store, in: window, until: UndoCenter.now().addingTimeInterval(DocStore.undoSeconds), String(localized: "«\(c.title)» удалён"))
-        } catch { Toast.show(verbatim: String(localized: "Документ не удалён: последние правки не записались на диск."), in: window, isError: true) }
+        } catch { Toast.show(verbatim: String(localized: "Документ не удалось переместить в корзину. Проверьте свободное место на диске."), in: window, isError: true) }
     }
 
     /// «Вернуть» говорит, что вышло на самом деле. Не вернулось — возврат предлагается снова, пока не вышел срок:
     /// документ всё это время лежит в скрытой папке.
     private static func offerRestore(_ c: DocCard, _ store: DocStore, in window: NSWindow?, until: Date, _ message: String) {
-        UndoCenter.offerReporting(message, actionName: String(localized: "удаление документа"), in: window, lifetime: max(1, until.timeIntervalSince(UndoCenter.now()))) {
+        let ticket = UndoCenter.offerReporting(message, actionName: String(localized: "удаление документа"), in: window, lifetime: max(1, until.timeIntervalSince(UndoCenter.now()))) {
             if store.restore(c) { return .restored }
             guard until.timeIntervalSince(UndoCenter.now()) > 1 else { return .failed(String(localized: "Документ не возвращён: диск заполнен или недоступен.")) }
             offerRestore(c, store, in: window, until: until, String(localized: "«\(c.title)» не возвращён: диск заполнен или недоступен. Попробуйте ещё раз."))
             return .handled
         }
+        store.trackRestore(ticket, for: c.id)
     }
 
     /// Согласие на то, что в новом файле будет не всё (в проверках подменяется): и потери вида файла, и то, что
@@ -501,7 +502,10 @@ private struct DocumentsList: View {
             if all.isEmpty {
                 EmptyPane("Документов пока нет", "doc.text", LocalizedStringKey(DocWords.emptyNote)) {
                     // Кнопки столбиком, одной ширины, по центру: так ровно при любой ширине раздела.
-                    DocumentButtonColumn { DocumentButtons(model: model, wide: true) }
+                    DocumentButtonColumn {
+                        DocumentButtons(model: model, wide: true)
+                        DocTrashButton(model: model, compact: false)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if shown.isEmpty, model.filter == .sheets, model.count(.sheets) == 0 {
@@ -632,6 +636,7 @@ private struct DocumentsKindBar: View {
             .fixedSize()
             .help("Порядок списка. Закреплённые всегда сверху")
             .accessibilityLabel("Сортировка")
+            DocTrashButton(model: model, compact: true)
             Button("Выгрузить все…") { model.exportAll() }.fixedSize().help("Сохранить все документы файлами в новую папку")
         }
     }
@@ -774,6 +779,7 @@ private struct DocumentPage: View {
                 }
                 HStack(spacing: 2) {
                     DocBarButton(card.pinned ? "pin.fill" : "pin", card.pinned ? "Открепить" : "Закрепить вверху", on: card.pinned) { model.setPinned(card.id, !card.pinned) }
+                    if card.kind != .file { DocHistoryButton(model: model, card: card) }
                     DocBarButton("plus.square.on.square", "Дублировать") {
                         // Копия снимается с того, что на диске: недописанное сначала записывается.
                         if open.isDirty { open.flush() }
@@ -788,6 +794,10 @@ private struct DocumentPage: View {
             if open.failed {
                 DocumentStrip(symbol: "exclamationmark.triangle.fill", text: String(localized: "Правки не сохраняются: диск заполнен или недоступен. Kaban повторяет запись сам. Не выходите из программы или сохраните документ в другое место."),
                               buttons: Button("Записать ещё раз") { open.flush() })
+            }
+            if model.store.versionIssues.contains(card.id) {
+                DocumentStrip(symbol: "exclamationmark.triangle.fill", text: String(localized: "Не удалось сохранить предыдущую версию. Проверьте место на диске и размер документа."),
+                              buttons: Button("Понятно") { model.store.acknowledgeVersionIssue(card.id) })
             }
             if !card.loss.isEmpty { DocLossStrip(card: card) { model.store.lossSeen(card.id) } }
             if let hint = DocWords.viewOnlyHint(card) { DocumentStrip(symbol: "info.circle", text: hint, buttons: EmptyView()) }

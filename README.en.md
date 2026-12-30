@@ -6,6 +6,12 @@
 
 Use several accounts on the same website at once. Each Kaban profile opens in its own WebKit window with separate cookies and website data. The control center brings together profiles, tabs, documents, notes and mail.
 
+## [Download Kaban 1.2 for Apple silicon](https://github.com/AffPapa/Kaban/releases/download/v1.2.0/Kaban-1.2-arm64.dmg)
+
+Requires macOS 14.4 or later and an Apple M-series chip. [Intel Macs can still download Kaban 1.1](https://github.com/AffPapa/Kaban/releases/download/v1.1.0/Kaban-1.1-universal.dmg). Quit Kaban, open the disk image and drag Kaban into Applications. When updating a GitHub installation, replace the previous app. Back up the database and export important documents and notes first.
+
+**New in 1.2** — search saved mail headers, text and spreadsheets with ⌘K. Recover documents from Trash within 30 days, restore an earlier version as a copy or bring back a single profile. Check sleeping tabs in the Hub.
+
 ![Spreadsheet editor in Kaban for Mac](docs/images/sheet-en.png)
 
 ## Your first five minutes
@@ -30,7 +36,7 @@ Use several accounts on the same website at once. Each Kaban profile opens in it
 
 This build uses its own macOS container, `com.github.affpapa.kaban`.
 
-Use a Mac with Xcode 26 or later and XcodeGen installed. The app targets **macOS 14.4** and later.
+Use an Apple silicon Mac with Xcode 26 or later and XcodeGen installed. The app targets **macOS 14.4** and later.
 
 Run these commands from the repository root.
 

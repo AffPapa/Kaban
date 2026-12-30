@@ -291,7 +291,8 @@ final class NotesPlace: ObservableObject {
                 QuickOpenItem(id: "note:\(c.id.id.uuidString)", group: .materials, symbol: "note.text", title: NoteWords.title(c),
                               subtitle: sc == .shared ? String(localized: "Заметка · общая") : String(localized: "Заметка · этот профиль"),
                               action: .command(commandPrefix + (sc == .shared ? "s." : "p.") + c.id.id.uuidString),
-                              keywords: ["заметка", "note", c.preview], searchSubtitle: false)
+                              keywords: ["заметка", "note", c.preview], searchSubtitle: false,
+                              ownerID: sc == .shared ? nil : scope.dataProfileID, modified: c.modified)
             }
         }
     }

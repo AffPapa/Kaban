@@ -236,10 +236,12 @@ enum BackupFolder {
 
     /// Записать копию в папку: сначала во временный файл (права только у владельца), потом переименование —
     /// недописанной копии с настоящим именем не бывает.
-    static func write(_ data: Data, kind: Kind, at date: Date, in dir: URL) throws -> URL {
+    static func write(_ data: Data, kind: Kind, at date: Date, in dir: URL, createDirectory: Bool = true) throws -> URL {
         let fm = FileManager.default
         do {
-            try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            if createDirectory {
+                try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            }
             var target = dir.appendingPathComponent(name(kind, at: date))
             var n = 2
             while fm.fileExists(atPath: target.path) {
@@ -250,6 +252,9 @@ enum BackupFolder {
             let temp = dir.appendingPathComponent(".writing-\(UUID().uuidString)")
             do {
                 try SecureFile.write(data, to: temp)
+                let handle = try FileHandle(forWritingTo: temp)
+                do { try handle.synchronize() } catch { try? handle.close(); throw error }
+                try handle.close()
                 try fm.moveItem(at: temp, to: target)
             } catch {
                 try? fm.removeItem(at: temp)

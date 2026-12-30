@@ -1,6 +1,6 @@
 import AppKit
 
-/// Сбор всего, что ищет ⌘K, — один раз при открытии окна.
+/// Быстрые результаты ⌘K — один раз при открытии окна.
 /// Запросы к базе только здесь: история (одним запросом, до `historyLimit` записей) и закладки профиля окна.
 @MainActor
 enum QuickOpenSources {
@@ -9,14 +9,16 @@ enum QuickOpenSources {
 
     static func build(scope: QuickOpenScope, origin: BrowserWindowController?) -> QuickOpenIndex {
         var items: [QuickOpenItem] = []
-        items += tabs(origin: origin)
+        items += tabs(origin: origin, scope: scope)
         items += closed(scope: scope, origin: origin)
         items += profiles(scope: scope)
         items += commands(scope: scope)
         items += lists()
         items += QuickReplyActions.quickOpenItems(scope: scope)
-        items += NotesPlace.quickOpenItems(scope: scope)
-        items += DocQuickOpen.items()
+        if scope.isControlCenter || scope.dataProfileID != nil {
+            items += NotesPlace.quickOpenItems(scope: scope)
+            items += DocQuickOpen.items(limit: DocLimit.count)
+        }
         if let pid = scope.dataProfileID {
             items += bookmarks(pid)
             items += history(pid)
@@ -27,20 +29,26 @@ enum QuickOpenSources {
 
     // MARK: Вкладки всех окон
 
-    static func tabs(origin: BrowserWindowController?) -> [QuickOpenItem] {
+    static func allowsTab(_ ref: ProfileRef, in scope: QuickOpenScope) -> Bool {
+        if case .browser(let origin) = scope, origin.isPrivate { return origin == ref }
+        return !ref.isPrivate
+    }
+
+    static func tabs(origin: BrowserWindowController?, scope: QuickOpenScope) -> [QuickOpenItem] {
         let app = BrowserApp.shared
         // Окно, откуда открыли, — первым, дальше — от последнего активного.
         var windows = Array(app.windows.controllers.reversed())
         if let origin, let i = windows.firstIndex(where: { $0 === origin }) { windows.insert(windows.remove(at: i), at: 0) }
         var out: [QuickOpenItem] = []
-        for wc in windows {
+        for wc in windows where allowsTab(wc.ref, in: scope) {
             let own = wc === origin
             let badge: String? = own ? nil : owner(of: wc.ref)
             for (i, t) in wc.tabs.enumerated() {
                 let address = t.url.map(Self.shortURL) ?? ""
                 var it = QuickOpenItem(id: "tab:\(t.id.uuidString)", group: .tabs, symbol: "globe", title: t.displayTitle,
                                        subtitle: address, badge: badge, action: .tab(t.id),
-                                       keywords: [badge ?? ""], boost: own ? 5 : 0, showWhenEmpty: !(own && i == wc.selectedIndexForQuickOpen))
+                                       keywords: [badge ?? ""], boost: own ? 5 : 0, showWhenEmpty: !(own && i == wc.selectedIndexForQuickOpen), ownerID: wc.ref.profileID)
+                if it.showWhenEmpty { it.modified = t.lastActive }
                 it.image = t.favicon
                 out.append(it)
             }
@@ -61,7 +69,7 @@ enum QuickOpenSources {
             var it = QuickOpenItem(id: "closed:\(c.id.uuidString)", group: .closed, symbol: "arrow.uturn.backward.circle",
                                    title: c.tab.name ?? (c.tab.title.isEmpty ? address : c.tab.title), subtitle: address,
                                    action: .reopen(c.id), keywords: [c.tab.title], boost: Double(max(0, 50 - rank)) / 10,
-                                   showWhenEmpty: rank < 5)
+                                   showWhenEmpty: rank < 5, ownerID: ref.profileID)
             it.image = c.icon
             return it
         }
@@ -74,7 +82,7 @@ enum QuickOpenSources {
         case .workChat: return BrowserApp.shared.profileName(ref)
         case .persistent(let id):
             guard let p = BrowserApp.shared.profiles.profile(id) else { return "" }
-            return "\(p.icon) \(p.name)"
+            return ProfileNameMask.title(p)
         }
     }
 
@@ -107,7 +115,7 @@ enum QuickOpenSources {
             var it = QuickOpenItem(id: "profile:\(p.id.uuidString)", group: .profiles, symbol: "person.crop.circle", title: p.name,
                                    subtitle: details.joined(separator: " · "), badge: number.map { "#\($0)" },
                                    action: .profile(p.id), keywords: [group, status] + tagList + [account?.searchText ?? "", p.note], number: number,
-                                   boost: rank < 5 ? Double(5 - rank) : 0, showWhenEmpty: rank < 5 && (p.pinned || p.lastOpenedAt != nil))
+                                   boost: rank < 5 ? Double(5 - rank) : 0, showWhenEmpty: rank < 5 && (p.pinned || p.lastOpenedAt != nil), ownerID: p.id)
             it.emoji = p.icon
             out.append(it)
         }
@@ -150,7 +158,7 @@ enum QuickOpenSources {
         BrowserApp.shared.bookmarks.visible(in: pid).bookmarks.compactMap { b in
             guard let url = URL(string: b.url), url.scheme != nil else { return nil }
             return QuickOpenItem(id: "bookmark:\(b.id.uuidString)", group: .bookmarks, symbol: "star", title: b.title.isEmpty ? b.url : b.title,
-                                 subtitle: shortURL(url), action: .page(url), keywords: [b.url])
+                                 subtitle: shortURL(url), action: .page(url), keywords: [b.url], ownerID: pid)
         }
     }
 
@@ -159,7 +167,7 @@ enum QuickOpenSources {
             guard let url = URL(string: h.url) else { return nil }
             return QuickOpenItem(id: "history:\(h.id)", group: .history, symbol: "clock", title: h.title.isEmpty ? shortURL(url) : h.title,
                                  subtitle: shortURL(url), action: .page(url), keywords: [h.url],
-                                 boost: min(10, log2(Double(max(1, h.visitCount))) * 2))
+                                 boost: min(10, log2(Double(max(1, h.visitCount))) * 2), ownerID: pid)
         }
     }
 

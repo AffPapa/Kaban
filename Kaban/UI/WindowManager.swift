@@ -49,8 +49,12 @@ struct ClosedTab {
 
 @MainActor
 final class WindowManager {
+    private(set) var usage = WindowUsage()
     private(set) var controllers: [BrowserWindowController] = [] {
-        didSet { NotificationCenter.default.post(name: .kabanWindowsChanged, object: nil) }
+        didSet {
+            usage.update(controllers.map(\.ref))
+            NotificationCenter.default.post(name: .kabanWindowsChanged, object: nil)
+        }
     }
     /// Недавно закрытые вкладки (⇧⌘T). Список переживает перезапуск: лежит в настройках (`ClosedTabsMemory`).
     private(set) var closedTabs: [ClosedTab] {

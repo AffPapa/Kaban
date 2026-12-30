@@ -34,6 +34,9 @@ enum BackupWords {
     static var notConfirmed: String {
         String(localized: "Не подтверждено Touch ID или паролем этого Mac — Kaban ничего не сделал.")
     }
+    static var omitted: String {
+        String(localized: "В файле нет куки, данных сайтов, документов, заметок из раздела «Заметки» и почты.")
+    }
     static func counts(_ c: BackupFile.Counts) -> String {
         String(localized: "профилей — \(c.profiles), прокси — \(c.proxies), записей «Паролей» — \(c.logins), групп — \(c.groups), шаблонов — \(c.templates)")
     }
@@ -44,14 +47,30 @@ enum BackupWords {
 /// Настройки, «Копия базы»: копия одной кнопкой и папка копий.
 struct BackupNowSettingsRow: View {
     @ObservedObject private var center = BackupCenter.shared
+    @State private var folderError: String?
 
     var body: some View {
         SettingRow("Копия базы", "Профили, прокси, записи «Паролей» и настройки — одним файлом с паролем. Куки в копию не входят: их переносит файл профиля.") {
             Button("Сделать копию сейчас…") { BackupFlow.makeCopy() }
         }
-        if let text = center.statusText {
+        if let folderError { Text(folderError).note(.orange) }
+        if let text = center.statusText ?? center.destination.name {
             SettingRow("Готовые копии", note: text) {
-                Button("Показать копии в Finder") { center.showFolder() }
+                Button("Показать копии в Finder") {
+                    folderError = nil
+                    if center.destination.isCustom {
+                        do {
+                            let access = try center.destination.open()
+                            defer { access.stop() }
+                            NSWorkspace.shared.activateFileViewerSelecting([access.url])
+                        } catch { folderError = BackupFlow.folderProblem }
+                    } else { center.showFolder() }
+                }
+            }
+        }
+        if center.destination.isCustom, !center.copies.isEmpty {
+            SettingRow("Копии внутри Kaban", "Здесь остаются прежние копии и копии перед заменой базы.") {
+                Button("Показать в Finder") { center.showFolder() }
             }
         }
     }
@@ -61,6 +80,37 @@ struct BackupNowSettingsRow: View {
 struct BackupScheduleSettingsRows: View {
     @ObservedObject private var center = BackupCenter.shared
     @ObservedObject private var live = SettingsLive.shared
+    @State private var problem: String?
+
+    private func choose(_ url: URL?) {
+        problem = nil
+        Task {
+            do {
+                try await center.selectFolder(url)
+                await center.runScheduledIfDue()
+            } catch BackupError.notConfirmed { problem = BackupWords.notConfirmed }
+            catch { problem = BackupFlow.folderProblem }
+        }
+    }
+
+    private func pickFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = String(localized: "Выбрать")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        choose(url)
+    }
+
+    private var folderNote: String {
+        if center.destination.isCustom {
+            let name = center.destination.name ?? ""
+            return String(localized: "Папка «\(name)». Копии зашифрованы. Старые файлы удаляйте сами. Копия перед заменой остаётся в Kaban.")
+        }
+        return String(localized: "Копии лежат в данных Kaban. Чтобы выбрать другую папку, задайте пароль копий по расписанию.")
+    }
 
     var body: some View {
         Picker(selection: live.binding({ center.schedule }, { v in
@@ -70,17 +120,27 @@ struct BackupScheduleSettingsRows: View {
             ForEach(BackupSchedule.allCases, id: \.self) { Text($0.title).tag($0) }
         } label: {
             Text("Копия сама по расписанию")
-            Text("Копии лежат на этом Mac, в данных Kaban.").settingNote()
+            Text("Расписание действует, пока Kaban открыт.").settingNote()
         }
-        if center.schedule != .off {
-            Picker("Хранить копий", selection: live.binding({ center.keep }, { center.keep = $0 })) {
-                ForEach(BackupCenter.keepChoices, id: \.self) { Text(verbatim: "\($0)").tag($0) }
+        .disabled(center.working)
+        if center.schedule != .off || center.destination.isCustom {
+            SettingRow("Папка копий", note: folderNote) {
+                if center.destination.isCustom { Button("Вернуть в Kaban") { choose(nil) } }
+                Button("Выбрать папку…") { pickFolder() }.disabled(!center.hasPassword)
+            }
+            .disabled(center.working)
+            if let problem { Text(problem).note(.orange) }
+            if center.destination.isCustom, center.lastFailed, !center.lastPartial { Text(BackupFlow.folderProblem).note(.orange) }
+            if !center.destination.isCustom {
+                Picker("Хранить копий", selection: live.binding({ center.keep }, { center.keep = $0 })) {
+                    ForEach(BackupCenter.keepChoices, id: \.self) { Text(verbatim: "\($0)").tag($0) }
+                }
             }
             LabeledContent {
                 HStack(spacing: 8) {
-                    if center.hasPassword { Button("Убрать пароль…") { BackupFlow.confirmRemovePassword() } }
+                    if center.hasPassword, !center.destination.isCustom { Button("Убрать пароль…") { BackupFlow.confirmRemovePassword() } }
                     Button(center.hasPassword ? String(localized: "Сменить пароль…") : String(localized: "Задать пароль…")) { BackupFlow.setSchedulePassword() }
-                }
+                }.disabled(!center.canChangePassword)
             } label: {
                 Text("Пароль копий по расписанию")
                 Text(center.hasPassword ? String(localized: "Задан: пароли сайтов и прокси входят в копии. Хранится в Связке ключей этого Mac.")
@@ -94,6 +154,10 @@ struct BackupScheduleSettingsRows: View {
 
 @MainActor
 enum BackupFlow {
+    static var folderProblem: String {
+        String(localized: "Проверьте доступ к папке, пароль копий и свободное место. При необходимости выберите папку снова.")
+    }
+
     static var fileType: UTType? { UTType(filenameExtension: BackupFile.fileExtension) }
 
     /// Команды ⌘K: «Сделать копию базы» и «Вернуть из копии».
@@ -107,6 +171,9 @@ enum BackupFlow {
     /// «Сделать копию сейчас»: куда сохранить → пароль → итог.
     static func makeCopy() {
         let panel = NSSavePanel()
+        let access = try? BackupCenter.shared.destination.open()
+        defer { access?.stop() }
+        if let access { panel.directoryURL = access.url }
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
         panel.nameFieldStringValue = BackupFolder.manualName(at: Date())
@@ -126,7 +193,10 @@ enum BackupFlow {
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         if let fileType { panel.allowedContentTypes = [fileType] }
-        if !center.copies.isEmpty { panel.directoryURL = center.folder }
+        let access = try? center.destination.open()
+        defer { access?.stop() }
+        if let access { panel.directoryURL = access.url }
+        else if !center.copies.isEmpty { panel.directoryURL = center.folder }
         panel.prompt = String(localized: "Выбрать")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let model = BackupRestoreModel(center: center, file: url)
@@ -368,6 +438,8 @@ final class BackupRestoreModel: ObservableObject {
         case reading
         case password
         case preview(BackupPreview)
+        case adding
+        case added(String)
         case replacing
         case restarting
         case failed(String)
@@ -442,6 +514,25 @@ final class BackupRestoreModel: ObservableObject {
         }
     }
 
+    /// Отдельный путь, без подготовки замены и без перезапуска.
+    func addProfile(_ id: String) async {
+        guard !closed, case .preview(let preview) = stage, let opened else { return }
+        notConfirmed = false
+        stage = .adding
+        do {
+            let profile = try await center.restoreProfile(id, from: opened, cancelled: { self.closed })
+            cancel()
+            stage = .added(profile.name)
+        } catch BackupError.notConfirmed {
+            guard !closed else { return }
+            notConfirmed = true
+            stage = .preview(preview)
+        } catch {
+            cancel()
+            stage = .failed(BackupRestore.map(error).text)
+        }
+    }
+
     /// Можно ли потерять незаконченную работу ради перезапуска. Подменяется в тестах.
     var mayLoseWork: @MainActor () async -> Bool = { await UnsentTextGuard.mayRelaunch() }
 
@@ -481,15 +572,25 @@ final class BackupRestoreModel: ObservableObject {
         opened = nil
     }
 
-    /// Что показать перед заменой.
-    static func previewLines(_ p: BackupPreview, current: BackupFile.Counts) -> [String] {
+    /// Состав файла общий для обоих способов возврата.
+    static func contentsLines(_ p: BackupPreview) -> [String] {
         var lines = [String(localized: "Копия от \(BackupCenter.dateText(p.date)), Kaban \(p.appVersion).")]
         lines.append(String(localized: "В копии: \(BackupWords.counts(p.counts))."))
+        lines.append(String(localized: "Тегов — \(p.counts.tags). Также в файле есть разделы закладок, истории и настроек."))
+        lines.append(BackupWords.omitted)
         if p.hasSecrets {
             lines.append(String(localized: "Паролей сайтов и прокси, ключей кодов входа: \(p.secretCount)."))
         } else {
             lines.append(String(localized: "Паролей и ключей в этой копии нет: она сделана без пароля. Останутся те, что сейчас в Связке ключей; ссылки смены адреса у прокси придётся вписать заново."))
         }
+        if p.unreadableSecrets > 0 {
+            lines.append(String(localized: "Не удалось прочитать записей Связки ключей: \(p.unreadableSecrets) — в копию они не вошли."))
+        }
+        return lines
+    }
+
+    static func previewLines(_ p: BackupPreview, current: BackupFile.Counts) -> [String] {
+        var lines = contentsLines(p)
         lines.append(String(localized: "Сейчас в Kaban: \(BackupWords.counts(current))."))
         lines.append(String(localized: "Нынешние профили, прокси, записи «Паролей», закладки, история и настройки будут заменены тем, что в копии. Куки и данные сайтов замена не трогает."))
         lines.append(BackupCenter.keptProtectionText)
@@ -500,6 +601,9 @@ final class BackupRestoreModel: ObservableObject {
 
 struct BackupRestoreView: View {
     @ObservedObject var model: BackupRestoreModel
+    @State private var single = true
+    @State private var selected: String?
+    @State private var search = ""
     let close: () -> Void
 
     var body: some View {
@@ -521,15 +625,36 @@ struct BackupRestoreView: View {
                 }
             case .preview(let preview):
                 Text("Вернуть данные из копии?").font(.title3.bold())
-                ForEach(BackupRestoreModel.previewLines(preview, current: model.currentCounts), id: \.self) {
-                    Text($0).fixedSize(horizontal: false, vertical: true)
+                if !preview.profiles.isEmpty {
+                    Picker("Что вернуть", selection: $single) {
+                        Text("Один профиль").tag(true)
+                        Text("Вся база").tag(false)
+                    }.pickerStyle(.segmented)
                 }
-                BackupOwnerNote(center: model.center, notConfirmed: model.notConfirmed)
-                HStack {
-                    Spacer()
-                    Button("Отмена") { close() }.keyboardShortcut(.cancelAction)
-                    Button("Заменить и перезапустить") { Task { await model.confirm() } }
+                if single, !preview.profiles.isEmpty {
+                    profilePicker(preview)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ForEach(BackupRestoreModel.previewLines(preview, current: model.currentCounts), id: \.self) {
+                                Text($0).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(height: 330)
+                    BackupOwnerNote(center: model.center, notConfirmed: model.notConfirmed)
+                    HStack {
+                        Spacer()
+                        Button("Отмена") { close() }.keyboardShortcut(.cancelAction)
+                        Button("Заменить и перезапустить", role: .destructive) { Task { await model.confirm() } }
+                    }
                 }
+            case .adding:
+                BackupWorking(text: "Kaban добавляет профиль")
+            case .added(let name):
+                Text(String(localized: "Добавлен профиль «\(name)»")).sheetTitle().lineLimit(3)
+                Text("Перед открытием назначьте прокси в карточке профиля. Остальные данные Kaban не изменились.")
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack { Spacer(); Button("Готово") { close() }.keyboardShortcut(.defaultAction) }
             case .replacing:
                 BackupWorking(text: "Kaban сохраняет копию нынешнего состояния")
             case .restarting:
@@ -541,5 +666,32 @@ struct BackupRestoreView: View {
         .padding(20)
         .frame(width: 480)
         .task { await model.begin() }
+    }
+
+    private func profilePicker(_ preview: BackupPreview) -> some View {
+        let matches = preview.profiles.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
+        return VStack(alignment: .leading, spacing: 10) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(BackupRestoreModel.contentsLines(preview), id: \.self) { Text($0).note() }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.frame(height: 105)
+            TextField("Найти профиль", text: $search)
+            List(matches, selection: $selected) { p in
+                HStack {
+                    Text(verbatim: p.name).lineLimit(1)
+                    if p.archived { Text("Архив").foregroundStyle(.secondary) }
+                    Spacer()
+                    Text(verbatim: String(p.id.prefix(8))).font(.caption.monospaced()).foregroundStyle(.secondary)
+                }
+            }.frame(height: 118)
+            Text("Создадим новый профиль с именем, цветом, значком, заметкой и настройками устройства и защиты. Прямой выход в сеть и автоматические действия выключены.")
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Не переносим прокси, пароли, коды входа, группы, теги, этап, стартовую страницу, закладки и историю. Текущая база останется на месте.").note()
+            BackupOwnerNote(center: model.center, notConfirmed: model.notConfirmed)
+            SheetButtons("Добавить как новый профиль", ready: matches.contains { $0.id == selected }, cancel: close) {
+                if let selected { Task { await model.addProfile(selected) } }
+            }
+        }
     }
 }

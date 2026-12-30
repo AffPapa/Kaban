@@ -701,6 +701,12 @@ enum ControlCenterMenus {
     /// Поставить курсор в поле поиска на панели пульта.
     @discardableResult
     static func focusSearch(in w: NSWindow) -> Bool {
+        // При смене вида «Главной» старая панель могла ещё не получить поле от общей таблицы.
+        // В этом случае ⌘F всё равно ищет профиль, не открывая второе окно с общим поиском.
+        if let window = w as? ControlCenterWindow, window === ControlCenter.window,
+           ControlCenter.model.showsFullTable, KabanLock.shared.isOpen {
+            window.pultBar?.ensureTableSearch(in: window)
+        }
         if let item = w.toolbar?.items.compactMap({ $0 as? NSSearchToolbarItem }).first {
             w.layoutIfNeeded()
             item.beginSearchInteraction()

@@ -54,6 +54,19 @@ enum QuickOpenRunner {
         case .copy(let text):
             copyText(text)
 
+        case .message(let key, let filter, let owner):
+            // Письмо могло исчезнуть, ящик могли перепривязать, профиль — убрать из группы.
+            guard KabanLock.shared.isOpen,
+                  QuickOpenFilter.allows(owner, in: filter.mailProfiles(in: scope)) else { return }
+            Task {
+                let mail = MailStorage.shared
+                guard let header = try? await mail.index.header(key), KabanLock.shared.isOpen,
+                      let box = mail.boxes.box(key.box), box.profileID == owner,
+                      QuickOpenFilter.allows(owner, in: filter.mailProfiles(in: scope)) else { AppFocus.beep(); return }
+                MailModel.shared.showLocal(header)
+                ControlCenter.show(.mail)
+            }
+
         case .command(let id):
             QuickOpenCommand.run(id, scope: scope, origin: origin)
 

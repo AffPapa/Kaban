@@ -320,6 +320,21 @@ final class PultBar: NSObject, NSToolbarDelegate, NSSearchFieldDelegate {
     // MARK: Поиск
 
     /// Поле поиска раздела, если оно сейчас показано (⌘F).
+    func ensureTableSearch(in window: NSWindow) {
+        guard let toolbar, toolbar === window.toolbar, !toolbar.items.contains(where: { $0.itemIdentifier == ID.search }) else { return }
+        window.layoutIfNeeded()
+        guard !toolbar.items.contains(where: { $0.itemIdentifier == ID.search }),
+              ControlCenter.model.showsFullTable else { return }
+        // Восстановить и элемент, и привязку. Следующее объявление таблицы вернёт её обычную задержку при наборе.
+        let model = ProfilesWindow.model
+        let prompt = PultScale.searchPrompt(PultScale.count, home: ControlCenter.model.pane == .today)
+        search = PaneTop.Search(Binding(get: { model.query }, set: { model.query = $0 }), prompt: prompt)
+        hiddenIDs.insert(ID.search)
+        setShown(ID.search, true)
+        searchItem?.searchField.placeholderString = prompt
+        searchItem?.searchField.stringValue = model.query
+    }
+
     var searchItem: NSSearchToolbarItem? { hiddenIDs.contains(ID.search) ? nil : items[ID.search] as? NSSearchToolbarItem }
 
     func controlTextDidChange(_ note: Notification) { pushSearch(note.object) }

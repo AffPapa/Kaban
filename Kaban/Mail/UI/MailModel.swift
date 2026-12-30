@@ -178,7 +178,11 @@ final class MailModel: ObservableObject {
     @Published private(set) var hasMore = false
     @Published var selection: Set<MailMessageKey> = []
     @Published var cursor: MailMessageKey?
-    @Published var opened: MailMessageKey?
+    @Published var opened: MailMessageKey? {
+        didSet { if opened != localMessage { localMessage = nil } }
+    }
+    /// Переход из ⌘K: это письмо читается из местной копии, даже если включён показ картинок.
+    private(set) var localMessage: MailMessageKey?
     /// Две формы одного вида могут открыться подряд, ответ первой не должен закрыть вторую.
     private(set) var panelRevision = 0
     @Published var panel: MailPanelKind? {
@@ -285,6 +289,12 @@ final class MailModel: ObservableObject {
             // «С вложениями»: читаем дальше, пока не наберётся страница подходящих писем.
             if !more || (number >= max(pages, 1) && (!asked.only || all.count >= MailQuery.pageSize)) { break }
         }
+        // Результат ⌘K может быть за пределами первой страницы. Показать именно его, пока он открыт.
+        if let key = localMessage, asked.scope == .box(key.box), asked.search.isEmpty, asked.quick.isEmpty,
+           !asked.only, asked.source == .view(.all), !all.contains(where: { $0.key == key }),
+           let header = try? await storage.index.header(key), key == localMessage {
+            all.insert(header, at: 0)
+        }
         let counts = (try? await storage.index.unreadCounts()) ?? [:]
         // Пока читали, сменили вид или фильтр: следующее чтение уже в очереди.
         guard asked == Asked(source: source, scope: scope, quick: quick, search: search, sort: settings.sort, only: onlyAttachments) else { return }
@@ -312,7 +322,9 @@ final class MailModel: ObservableObject {
             more = page.hasMore
         } while only && added.isEmpty && more && next < Self.maxPages
         pages = next
-        apply(rows + added, more: more)
+        // Письмо из ⌘K уже могло стоять в начале, хотя только сейчас дошли до его страницы.
+        let existing = Set(rows.map(\.key))
+        apply(rows + added.filter { !existing.contains($0.key) }, more: more)
     }
 
     /// Страниц больше, чем держим в памяти: список обрезан.
@@ -562,6 +574,21 @@ final class MailModel: ObservableObject {
             cursor = key
             open(key)
         }
+    }
+
+    /// Открыть сохранённое письмо. Обновление списка не должно запускать скачивание тела.
+    func showLocal(_ header: MailHeader) {
+        guard !deps.isLocked(), storage.boxes.box(header.box) != nil else { return }
+        choose(MailView.all)
+        choose(.box(header.box))
+        clearFilters()
+        opened = nil
+        localMessage = header.key
+        apply([header], more: false)
+        selection = [header.key]
+        cursor = header.key
+        open(header.key)
+        schedule()
     }
 
     /// Открыть письмо: третья колонка (в виде «Коды» её нет) и местная отметка «прочитано».

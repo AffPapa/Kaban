@@ -80,7 +80,10 @@ enum DocDisk {
         return Stamp(node: UInt64(s.st_ino), size: Int64(s.st_size), sec: s.st_mtimespec.tv_sec, nsec: s.st_mtimespec.tv_nsec)
     }
     /// Какой мы видели рабочую копию в последний раз. Читается и меняется только в очереди записи (и до первой записи).
-    final class Seen: @unchecked Sendable { var stamp: Stamp? }
+    final class Seen: @unchecked Sendable {
+        var stamp: Stamp?
+        var nextVersion = Date.distantPast
+    }
     /// Так начинается имя отложенной чужой версии в папке документа.
     static let otherMark = ".other-"
 
@@ -155,7 +158,13 @@ enum DocDisk {
             for s in sizes {
                 guard s >= 8, p + s <= n else { return false }
                 let start = p
-                if u32() == 1 { guard let len = u32(), len + 8 == s else { return false } }
+                if u32() == 1 {
+                    guard let len = u32() else { return false }
+                    if len == 0x8000_0000 {
+                        // Длинный фрагмент RTFD выровнен по странице. Сначала длина и отступ до данных.
+                        guard s >= 16, let bytes = u32(), let pad = u32(), bytes + pad + 16 == s else { return false }
+                    } else if len + 8 != s { return false }
+                }
                 p = start + s
             }
             return p == n
@@ -229,7 +238,7 @@ final class DocOpen: ObservableObject, Identifiable {
         case book(DocBook), ready(Data)
         /// `aside` — версия, которую с прошлого раза записала вторая копия Kaban: она не затирается, а откладывается
         /// рядом и станет отдельным документом. Отложить не вышло — поверх не пишем.
-        func write(to url: URL, _ seen: DocDisk.Seen) -> (ok: Bool, aside: URL?) {
+        func write(to url: URL, _ seen: DocDisk.Seen, keep: Bool, now: Date) -> (ok: Bool, aside: URL?, missed: Bool) {
             do {
                 let data = switch self { case .book(let b): try DocDisk.encode(b); case .ready(let d): d }
                 var aside: URL?
@@ -238,10 +247,23 @@ final class DocOpen: ObservableObject, Identifiable {
                     try FileManager.default.copyItem(at: url, to: keep)
                     aside = keep
                 }
+                var previous: Data?, missed = false
+                if keep, aside == nil {
+                    do { previous = try DocVersion.previous(url, replacing: data, seen: seen, now: now) }
+                    catch {
+                        missed = true
+                        seen.nextVersion = now.addingTimeInterval(DocVersion.interval)
+                    }
+                }
                 try DocDisk.replace(data, at: url)
                 seen.stamp = DocDisk.stamp(url)
-                return (true, aside)
-            } catch { return (false, nil) }
+                if let previous {
+                    do { try DocVersion.record(previous, in: url.deletingLastPathComponent(), now: now) }
+                    catch { missed = true }
+                    seen.nextVersion = now.addingTimeInterval(DocVersion.interval)
+                }
+                return (true, aside, missed)
+            } catch { return (false, nil, false) }
         }
     }
 
@@ -260,15 +282,16 @@ final class DocOpen: ObservableObject, Identifiable {
         switch content {
         case .sheet(let m): payload = .book(m.book)
         case .text(let m):
-            guard let d = try? DocDisk.encode(m.storage) else { finish(gen, (false, nil)); return }
+            guard let d = try? DocDisk.encode(m.storage) else { finish(gen, (false, nil, false)); return }
             payload = .ready(d)
         case .loading, .broken, .file: return
         }
-        let seen = seen
-        if wait { finish(gen, DocDisk.queue.sync { payload.write(to: url, seen) }); return }
+        // Не забиваем историю только что созданным пустым листом. У импортированного файла важна и первая версия.
+        let seen = seen, keep = store.shouldArchive(id), now = store.recoveryNow()
+        if wait { finish(gen, DocDisk.queue.sync { payload.write(to: url, seen, keep: keep, now: now) }); return }
         writing = true
         DocDisk.queue.async {
-            let done = payload.write(to: url, seen)
+            let done = payload.write(to: url, seen, keep: keep, now: now)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self.writing = false
@@ -284,9 +307,10 @@ final class DocOpen: ObservableObject, Identifiable {
         }
     }
 
-    private func finish(_ gen: Int, _ done: (ok: Bool, aside: URL?)) {
+    private func finish(_ gen: Int, _ done: (ok: Bool, aside: URL?, missed: Bool)) {
         if let other = done.aside { store.keepOther(id, other) }
         guard !gone else { return }
+        if done.missed { store.missedVersion(id) }
         var ok = done.ok
         // Сведения — часть записи: без отметки «правили» на диске «Выгрузить все» после запуска отдало бы один исходник.
         if ok, gen > saved, !store.wrote(id, linked: linked) { ok = false }
@@ -349,7 +373,10 @@ final class DocStore: ObservableObject {
     private var sorted: [DocCard]?
     private var opened: [UUID: DocOpen] = [:]
     private var watch: [NSObjectProtocol] = []
-    private var trashTurn: [UUID: Int] = [:]
+    var recoveryNow: @MainActor () -> Date = { Date() }
+    private let tickets = NSMapTable<NSUUID, UndoTicket>(keyOptions: .strongMemory, valueOptions: .weakMemory)
+    @Published private(set) var versionIssues = Set<UUID>()
+    private var nextPurge: Date?
     private let fm = FileManager.default
 
     init() {
@@ -368,6 +395,10 @@ final class DocStore: ObservableObject {
 
     func resetForTests(root: URL) {
         opened.values.forEach { $0.discard() }
+        nextPurge = nil
+        recoveryNow = { Date() }
+        tickets.removeAllObjects()
+        versionIssues = []
         (self.root, cards, sorted, opened, formats) = (root, nil, nil, [:], DocFormats())
         revision += 1
     }
@@ -410,12 +441,20 @@ final class DocStore: ObservableObject {
     }
 
     /// Сведения документа. Файл сведений пропал или испорчен — документ всё равно в списке: видно по остальным файлам.
-    private func read(_ id: UUID) -> DocCard? {
-        let dir = folder(id)
+    private func read(_ id: UUID, in location: URL? = nil) -> DocCard? {
+        let dir = location ?? folder(id)
         if let d = try? Data(contentsOf: dir.appendingPathComponent(".meta.json")), let c = try? JSONDecoder().decode(DocCard.self, from: d), c.id == id { return c }
         let files = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
         let ext = files.first { $0.hasPrefix("original.") }.map { ($0 as NSString).pathExtension } ?? ""
-        let kind: DocKind? = files.contains(Self.workName(.sheet)) ? .sheet : files.contains(Self.workName(.text)) ? .text : ext.isEmpty ? nil : .file
+        var kind: DocKind? = files.contains(Self.workName(.sheet)) ? .sheet : files.contains(Self.workName(.text)) ? .text : nil
+        if kind == nil, files.contains(DocVersion.folder), let versions = try? DocVersion.list(in: dir) {
+            // Даже при утрате рабочей копии оставляем доступ к истории.
+            for version in versions {
+                if (try? version.contents(in: dir, kind: .text)) != nil { kind = .text; break }
+                if (try? version.contents(in: dir, kind: .sheet)) != nil { kind = .sheet; break }
+            }
+        }
+        if kind == nil, !ext.isEmpty { kind = .file }
         guard let kind else { return nil }
         let date = (try? fm.attributesOfItem(atPath: dir.path))?[.modificationDate] as? Date
         var c = DocCard(id: id, title: String(localized: "Без названия"), kind: kind, ext: ext, modified: date ?? .distantPast)
@@ -506,7 +545,7 @@ final class DocStore: ObservableObject {
         guard d?.isDirty != true, let c = card(id) else { throw DocStoreError.failed }
         let new = UUID(), dir = try stage(new), from = folder(id)
         do {
-            for name in try fm.contentsOfDirectory(atPath: from.path) where name != ".meta.json" && !name.hasPrefix(".tmp-") && !name.hasPrefix(DocDisk.otherMark) {
+            for name in try fm.contentsOfDirectory(atPath: from.path) where name != ".meta.json" && name != DocVersion.folder && name != Deletion.marker && !name.hasPrefix(".tmp-") && !name.hasPrefix(DocDisk.otherMark) {
                 try fm.copyItem(at: from.appendingPathComponent(name), to: dir.appendingPathComponent(name))
             }
         } catch { try? fm.removeItem(at: dir); throw DocStoreError.failed }
@@ -541,12 +580,13 @@ final class DocStore: ObservableObject {
         let new = UUID(), dir = incoming.appendingPathComponent(new.uuidString, isDirectory: true)
         do {
             for d in [incoming, dir] { try fm.createDirectory(at: d, withIntermediateDirectories: true, attributes: DocDisk.folderRights) }
-            try fm.moveItem(at: file, to: dir.appendingPathComponent(Self.workName(c.kind)))
+            try fm.copyItem(at: file, to: dir.appendingPathComponent(Self.workName(c.kind)))
             if let o = original(c) { try fm.copyItem(at: o, to: dir.appendingPathComponent(o.lastPathComponent)) }
             let title = String(String(localized: "\(c.title) — версия из другой копии Kaban").prefix(DocLimit.title))
             var copy = DocCard(id: new, title: title, kind: c.kind, ext: c.ext, loss: c.loss)
             (copy.fileLoss, copy.edited, copy.linked) = (c.fileLoss, true, c.linked)
             try shelve(copy, from: dir)
+            try? fm.removeItem(at: file)
             Self.announceOther(c.title, copy)
         } catch { try? fm.removeItem(at: dir) }   // отложенный файл остаётся в папке документа
     }
@@ -608,46 +648,159 @@ final class DocStore: ObservableObject {
         }
     }
 
+    fileprivate func shouldArchive(_ id: UUID) -> Bool {
+        guard let c = cards?[id] else { return false }
+        return c.edited || !c.ext.isEmpty
+    }
+
+    fileprivate func missedVersion(_ id: UUID) { versionIssues.insert(id) }
+    func acknowledgeVersionIssue(_ id: UUID) { versionIssues.remove(id) }
+
     // MARK: Удаление
 
-    /// Документ уходит в скрытую папку и ждёт там «Вернуть». Не дописался — не удаляется: возвращать было бы нечего.
+    /// Дату задаёт удаление, а не последняя правка. Номер отличает повторное удаление после возврата.
+    struct Deletion: Codable, Equatable, Sendable {
+        static let marker = ".deleted.json"
+        static let lifetime: TimeInterval = 30 * 24 * 60 * 60
+        let id: UUID
+        let turn: UUID
+        let date: Date
+        var deadline: Date { date.addingTimeInterval(Self.lifetime) }
+    }
+
+    struct Removed: Identifiable, Sendable {
+        var id: UUID { deletion.turn }
+        let deletion: Deletion
+        let card: DocCard
+    }
+
+    private var archive: URL { root.appendingPathComponent(".recentlyDeleted", isDirectory: true) }
+
+    private func location(_ id: UUID, in dir: URL) -> URL { dir.appendingPathComponent(id.uuidString, isDirectory: true) }
+
+    /// Недописанное остаётся в редакторе. Маркер записывается до переноса, поэтому прерванное удаление
+    /// видно либо в обычном списке, либо в корзине, всегда вместе с версиями и исходником.
     @discardableResult
     func delete(_ id: UUID) throws -> DocCard {
-        guard let c = card(id) else { throw DocStoreError.locked }
+        guard card(id) != nil else { throw DocStoreError.locked }
         let d = opened[id]
         d?.finishEditing()
         d?.flush(wait: true)
-        guard d?.isDirty != true else { throw DocStoreError.failed }
-        let away = trash.appendingPathComponent(id.uuidString, isDirectory: true)
+        guard d?.isDirty != true, let c = card(id) else { throw DocStoreError.failed }
+        let deletion = Deletion(id: id, turn: UUID(), date: recoveryNow())
+        let away = location(id, in: trash), source = folder(id)
         do {
-            try fm.createDirectory(at: trash, withIntermediateDirectories: true, attributes: DocDisk.folderRights)
-            try? fm.removeItem(at: away)
-            try fm.moveItem(at: folder(id), to: away)
+            guard try DocRecoveryDisk.directory(source), try DocRecoveryDisk.directory(trash, create: true),
+                  try DocRecoveryDisk.type(away) == nil else { throw DocStoreError.failed }
+            if try DocRecoveryDisk.directory(archive), try DocRecoveryDisk.type(location(id, in: archive)) != nil {
+                throw DocStoreError.failed
+            }
+            try DocDisk.replace(JSONEncoder().encode(deletion), at: source.appendingPathComponent(Deletion.marker))
+            try fm.moveItem(at: source, to: away)
         } catch { throw DocStoreError.failed }
         d?.discard()
         opened[id] = nil
         cards?[id] = nil
+        versionIssues.remove(id)
         changed()
-        trashTurn[id, default: 0] += 1
-        let turn = trashTurn[id]
-        DispatchQueue.main.asyncAfter(wallDeadline: .now() + Self.undoSeconds + 5) { [weak self] in
-            // Удалили, вернули и удалили снова: срок «Вернуть» считается от последнего удаления.
-            guard self?.trashTurn[id] == turn else { return }
-            self?.trashTurn[id] = nil
-            try? FileManager.default.removeItem(at: away)
-        }
+        schedulePurge(deletion.deadline)
         return c
     }
 
-    @discardableResult
-    func restore(_ c: DocCard) -> Bool {
-        guard (try? fm.moveItem(at: trash.appendingPathComponent(c.id.uuidString, isDirectory: true), to: folder(c.id))) != nil else { return false }
-        // Удаление само дописало последнюю правку, и сведения на диске свежее отданных «Вернуть»: по старым документ
-        // считался бы неправленым, и «Выгрузить все» отдало бы один исходник.
-        remember(read(c.id) ?? c)
-        return true
+    func trackRestore(_ ticket: UndoTicket, for id: UUID) {
+        tickets.setObject(ticket, forKey: id as NSUUID)
     }
 
-    /// Удалённое и недособранное не переживают ни выхода, ни запуска (после сбоя).
-    func cleanLeftovers() { for d in [trash, incoming] { try? fm.removeItem(at: d) } }
+    private func marker(_ id: UUID, in dir: URL) throws -> Deletion {
+        let file = dir.appendingPathComponent(Deletion.marker)
+        guard try DocRecoveryDisk.type(file) == .typeRegular, let size = DocDisk.stamp(file)?.size, size <= 1024,
+              let entry = try? JSONDecoder().decode(Deletion.self, from: Data(contentsOf: file)), entry.id == id else {
+            throw DocStoreError.failed
+        }
+        return entry
+    }
+
+    /// Отдельно от «Вернуть» по ⌘Z: после запуска читаем обе папки, даже если прошлый выход был прерван.
+    func removed() throws -> (items: [Removed], incomplete: Bool) {
+        guard !isLocked() else { throw DocStoreError.locked }
+        var items: [Removed] = []
+        let incomplete = visitTrash(archiveRecent: false) { entry, dir in
+            guard let c = self.read(entry.id, in: dir) else { throw DocStoreError.failed }
+            items.append(Removed(deletion: entry, card: c))
+        }
+        return (items.sorted { $0.deletion.date > $1.deletion.date }, incomplete)
+    }
+
+    @discardableResult
+    func restore(_ c: DocCard, deletion: Deletion? = nil) -> Bool {
+        guard !isLocked(), list().count < DocLimit.count, card(c.id) == nil else { return false }
+        do {
+            guard try DocRecoveryDisk.directory(shelf, create: true), try DocRecoveryDisk.type(folder(c.id)) == nil else { return false }
+            for dir in [trash, archive] {
+                guard try DocRecoveryDisk.directory(dir) else { continue }
+                let source = location(c.id, in: dir)
+                guard try DocRecoveryDisk.directory(source) else { continue }
+                let entry = try marker(c.id, in: source)
+                if let deletion, deletion != entry { continue }
+                guard entry.deadline > recoveryNow() else { return false }
+                try fm.moveItem(at: source, to: folder(c.id))
+                try? fm.removeItem(at: folder(c.id).appendingPathComponent(Deletion.marker))
+                if let ticket = tickets.object(forKey: c.id as NSUUID), ticket.isAlive { ticket.expire() }
+                tickets.removeObject(forKey: c.id as NSUUID)
+                remember(read(c.id) ?? c)
+                return true
+            }
+        } catch { return false }
+        return false
+    }
+
+    private func schedulePurge(_ date: Date) {
+        if let nextPurge, date >= nextPurge { return }
+        nextPurge = date
+        let target = root
+        let delay = min(Deletion.lifetime, max(1, date.timeIntervalSince(recoveryNow())))
+        DispatchQueue.main.asyncAfter(wallDeadline: .now() + delay) { [weak self] in
+            guard let self, self.root == target, self.nextPurge == date else { return }
+            self.nextPurge = nil
+            _ = self.visitTrash(archiveRecent: false)
+            self.changed()
+        }
+    }
+
+    /// Неизвестные папки, ссылки, повреждённые отметки и коллизии оставляем на месте.
+    /// При сбое одного документа остальные остаются доступны. true — показать предупреждение о неполном списке.
+    private func visitTrash(archiveRecent: Bool, visit: (Deletion, URL) throws -> Void = { _, _ in }) -> Bool {
+        let now = recoveryNow()
+        var incomplete = false
+        for parent in [archive, trash] {
+            do {
+                guard try DocRecoveryDisk.directory(parent) else { continue }
+                for name in try fm.contentsOfDirectory(atPath: parent.path) {
+                    guard let id = UUID(uuidString: name), name == id.uuidString else { continue }
+                    let source = location(id, in: parent)
+                    do {
+                        guard try DocRecoveryDisk.directory(source) else { continue }
+                        let entry = try marker(id, in: source)
+                        if entry.deadline <= now {
+                            try fm.removeItem(at: source)
+                            continue
+                        }
+                        schedulePurge(entry.deadline)
+                        try visit(entry, source)
+                        if archiveRecent, parent == trash {
+                            _ = try DocRecoveryDisk.directory(archive, create: true)
+                            try fm.moveItem(at: source, to: location(id, in: archive))
+                        }
+                    } catch { incomplete = true }
+                }
+                if parent == trash { _ = rmdir(parent.path) }   // пустая папка, иначе ничего не делает
+            } catch { incomplete = true }
+        }
+        return incomplete
+    }
+
+    func cleanLeftovers() {
+        try? fm.removeItem(at: incoming)
+        _ = visitTrash(archiveRecent: true)
+    }
 }

@@ -261,7 +261,7 @@ struct SettingsTabView: View {
         case .backupSchedule:
             BackupScheduleSettingsRows()
         case .backupRestore:
-            SettingRow("Возврат из копии", "Kaban сначала покажет, что в файле, и сохранит копию нынешней базы.") {
+            SettingRow("Возврат из копии", "Можно добавить один профиль или заменить всю базу. Перед заменой Kaban сохранит нынешнюю базу.") {
                 Button("Вернуть из копии…") { BackupFlow.restore() }
             }
         // Дополнительно

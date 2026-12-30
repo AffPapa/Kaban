@@ -1,12 +1,11 @@
 import AppKit
 
 // Быстрый поиск ⌘K — чистая часть: пункты, группы, сопоставление с запросом, ранжирование.
-// Все данные собираются один раз при открытии окна (QuickOpenSources) и дальше ищутся в памяти:
-// на каждую букву — ни одного запроса к базе.
+// Список быстрых результатов — в памяти. После паузы к нему добавляются совпадения из местных файлов и почты.
 
 /// Группа результатов (порядок групп на экране — порядок здесь).
 enum QuickOpenGroup: Int, CaseIterable, Comparable, Sendable {
-    case answer, web, tabs, closed, target, profiles, commands, materials, bookmarks, history, help
+    case answer, web, tabs, closed, target, profiles, commands, materials, messages, bookmarks, history, help
 
     static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
 
@@ -20,6 +19,7 @@ enum QuickOpenGroup: Int, CaseIterable, Comparable, Sendable {
         case .profiles: String(localized: "Профили")
         case .commands: String(localized: "Команды")
         case .materials: String(localized: "Документы и заметки")
+        case .messages: String(localized: "Письма")
         case .bookmarks: String(localized: "Закладки")
         case .history: String(localized: "История")
         case .help: String(localized: "Справка")
@@ -38,6 +38,7 @@ enum QuickOpenGroup: Int, CaseIterable, Comparable, Sendable {
         case .commands: emptyQuery ? 6 : 8
         // Своя группа (приём из Kaban Desk): документы и заметки не вытесняют команды и не вытесняются ими.
         case .materials: emptyQuery ? 4 : 8
+        case .messages: emptyQuery ? 3 : 6
         case .bookmarks: 6
         case .history: 8
         case .help: 4
@@ -61,6 +62,7 @@ enum QuickOpenAction: Equatable, Sendable {
     case page(URL)
     /// Команда — по её коду в таблице `QuickOpenCommand.all`.
     case command(String)
+    case message(MailMessageKey, QuickOpenFilter, UUID?)
     /// Свой список профилей («Открыть список «Клиент X»»): показать его в пульте.
     case list(UUID)
     /// Раздел справки.
@@ -91,6 +93,8 @@ struct QuickOpenItem: Identifiable {
     var boost: Double = 0
     /// Показывать при пустом запросе.
     var showWhenEmpty = false
+    var ownerID: UUID?
+    var modified: Date?
     /// Номер профиля («#12»).
     var number: Int?
     /// Нормализованное название — главное поле поиска.
@@ -103,7 +107,9 @@ struct QuickOpenItem: Identifiable {
 
     init(id: String, group: QuickOpenGroup, symbol: String, title: String, subtitle: String = "", badge: String? = nil,
          action: QuickOpenAction, keywords: [String] = [], number: Int? = nil, boost: Double = 0, showWhenEmpty: Bool = false,
-         searchSubtitle: Bool = true) {
+         searchSubtitle: Bool = true, ownerID: UUID? = nil, modified: Date? = nil) {
+        self.ownerID = ownerID
+        self.modified = modified
         self.id = id
         self.group = group
         self.symbol = symbol
@@ -244,7 +250,9 @@ struct QuickOpenIndex {
         var buckets: [QuickOpenGroup: [(item: QuickOpenItem, score: Double, order: Int)]] = [:]
         for (i, it) in items.enumerated() where it.group != .help || trimmed.count >= HelpSearch.minQuery {
             if terms.isEmpty {
-                if it.showWhenEmpty { buckets[it.group, default: []].append((it, it.boost, i)) }
+                if it.showWhenEmpty || it.modified != nil {
+                    buckets[it.group, default: []].append((it, it.modified?.timeIntervalSince1970 ?? it.boost, i))
+                }
             } else if let s = it.score(terms) {
                 buckets[it.group, default: []].append((it, s, i))
             }

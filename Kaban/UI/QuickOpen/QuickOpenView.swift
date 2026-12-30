@@ -33,7 +33,19 @@ struct QuickOpenView: View {
                 .font(.system(size: 18, weight: .medium)).foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             QuickOpenField(model: model).frame(height: 28)
-            if let chip = scopeChip {
+            if model.searching {
+                ProgressView().controlSize(.small).accessibilityLabel(Text("Поиск в письмах и документах"))
+            }
+            if model.choices.count > 1 {
+                Picker("Область поиска", selection: $model.filter) {
+                    ForEach(model.choices, id: \.self) { choice in
+                        Text(verbatim: choice.name).tag(choice)
+                    }
+                }
+                .pickerStyle(.menu).labelsHidden().controlSize(.small).frame(width: 160)
+                .accessibilityIdentifier("quickopen.filter")
+                .help(String(localized: "Профиль и группа ограничивают поиск привязанными к ним материалами. Общие документы и заметки ищутся во всех результатах."))
+            } else if let chip = scopeChip {
                 Text(chip)
                     .font(.system(size: 11, weight: .medium)).lineLimit(1)
                     .padding(.horizontal, 8).padding(.vertical, 3)
@@ -75,7 +87,8 @@ struct QuickOpenView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(model.sections.enumerated()), id: \.element.id) { si, section in
-                        Text(section.group.title)
+                        Text(section.group == .materials && !Self.emptyIsNotFound(query: model.query)
+                             ? String(localized: "Недавние материалы") : section.group.title)
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .padding(.leading, 18).padding(.top, si == 0 ? 8 : 12).padding(.bottom, 3)
@@ -132,7 +145,8 @@ struct QuickOpenView: View {
         .padding(.horizontal, 8)
         .contentShape(Rectangle())
         .onTapGesture {
-            model.selection = index
+            guard let position = model.flat.firstIndex(where: { $0.id == item.id }) else { return }
+            model.selection = position
             model.activate(alternate: NSEvent.modifierFlags.contains(.command))
         }
         .id(item.id)
@@ -140,7 +154,11 @@ struct QuickOpenView: View {
         .accessibilityLabel(model.accessibilityLabel(item))
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityHint(model.primaryTitle(item))
-        .accessibilityAction { model.selection = index; model.activate(alternate: false) }
+        .accessibilityAction {
+            guard let position = model.flat.firstIndex(where: { $0.id == item.id }) else { return }
+            model.selection = position
+            model.activate(alternate: false)
+        }
     }
 
     @ViewBuilder private func icon(_ item: QuickOpenItem, selected: Bool) -> some View {
@@ -158,7 +176,8 @@ struct QuickOpenView: View {
         VStack(spacing: 6) {
             Image(systemName: "sparkle.magnifyingglass").font(.system(size: 28)).foregroundStyle(.tertiary)
             Group {
-                if model.linkURL != nil { Text("Нет такого профиля") }
+                if model.searching { Text("Поиск в письмах и документах") }
+                else if model.linkURL != nil { Text("Нет такого профиля") }
                 else if Self.emptyIsNotFound(query: model.query) { Text("Ничего не найдено") }
                 else { Text("Вкладка, профиль, #номер, команда или адрес") }
             }.foregroundStyle(.secondary)
@@ -172,8 +191,12 @@ struct QuickOpenView: View {
         let item = model.selected
         return HStack(spacing: 14) {
             if model.flat.count > 1 { hint("↑↓", String(localized: "выбрать")) }   // выбирать не из чего — подсказки нет
-            if item != nil { hint("↩", model.primaryTitle(item)) }
-            if let alt = model.alternateTitle(item) { hint("⌘↩", alt) }
+            if model.webNeedsCommand {
+                hint("⌘↩", String(localized: "Искать в интернете"))
+            } else {
+                if item != nil { hint("↩", model.primaryTitle(item)) }
+                if let alt = model.alternateTitle(item) { hint("⌘↩", alt) }
+            }
             if model.flat.count > 1 { hint("⌘1…9", String(localized: "по номеру")) }
             Spacer()
             hint("esc", String(localized: "закрыть"))

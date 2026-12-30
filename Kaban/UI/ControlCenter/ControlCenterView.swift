@@ -160,8 +160,27 @@ private struct KeptBody<V: View>: NSViewRepresentable {
     /// Сохранённая страница всегда ровно по размеру места. Растяжение «от прежнего размера» здесь не годится: страница
     /// с шириной прошлого показа, поставленная в ещё пустое место, после раскладки выходила вдвое больше окна.
     final class Box: NSView {
+        // Единственный владелец страницы до установки — полка. При блокировке она
+        // очищается, и отложенная раскладка не вернёт старое содержимое.
+        private weak var waiting: NSView?
+        func cancel() { waiting = nil }
+        func attach(_ host: NSView) {
+            waiting = host
+            install()
+        }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            install()
+        }
+        private func install() {
+            guard let host = waiting, window != nil, !bounds.isEmpty else { return }
+            waiting = nil
+            host.frame = bounds
+            addSubview(host)
+        }
         override func setFrameSize(_ size: NSSize) {
             super.setFrameSize(size)
+            install()
             if !bounds.isEmpty { subviews.first?.frame = bounds }
         }
     }
@@ -181,6 +200,10 @@ private struct KeptBody<V: View>: NSViewRepresentable {
             box.subviews.first?.removeFromSuperview()
             // При первом обновлении размер контейнера ещё нулевой. Сохраняем ширину
             // прошлого показа до раскладки, чтобы страница не строилась дважды.
+            if pane == .today, let holder = box as? Box {
+                holder.attach(host)
+                return
+            }
             if !box.bounds.isEmpty { host.frame = box.bounds }
             if !box.bounds.isEmpty { host.layoutSubtreeIfNeeded() }
             box.addSubview(host)
@@ -188,6 +211,7 @@ private struct KeptBody<V: View>: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ box: NSView, coordinator: ()) {
+        (box as? Box)?.cancel()
         box.subviews.first?.removeFromSuperview()
     }
 }
@@ -307,7 +331,10 @@ struct ControlSidebar: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Divider()
-            SidebarSettingsRow(model: model)
+            HStack(spacing: 0) {
+                SidebarSettingsRow(model: model)
+                TabLoadButton().padding(.trailing, 10)
+            }
         }
     }
 

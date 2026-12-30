@@ -160,13 +160,20 @@ final class SQLiteDatabase {
     }
 
     /// Построчное чтение: при ошибке посередине всё, что успело прочитаться, уже отдано в `row`.
-    func read(_ sql: String, _ args: [SQLConvertible] = [], row: (SQLRow) -> Void) throws {
+    func read(_ sql: String, _ args: [SQLConvertible] = [], cancellable: Bool = false, row: (SQLRow) -> Void) throws {
         let stmt = try prepare(sql, args)
         defer { sqlite3_finalize(stmt) }
+        // Устанавливаем только на время длинного чтения. Замена запроса не прерывает записи или следующее чтение.
+        if cancellable {
+            try Task.checkCancellation()
+            sqlite3_progress_handler(handle, 1000, { _ in Task.isCancelled ? 1 : 0 }, nil)
+        }
+        defer { if cancellable { sqlite3_progress_handler(handle, 0, nil, nil) } }
         var header: SQLRow.Header?
         while true {
             let rc = sqlite3_step(stmt)
             if rc == SQLITE_DONE { break }
+            if cancellable, rc == SQLITE_INTERRUPT, Task.isCancelled { throw CancellationError() }
             guard rc == SQLITE_ROW else { throw lastError(sql) }
             let count = sqlite3_column_count(stmt)
             // Имена — после первого шага: если таблицу успели изменить, SQLite готовит запрос заново именно на нём.

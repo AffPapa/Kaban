@@ -11,7 +11,7 @@ enum DocQuickOpen {
             QuickOpenItem(id: "doc:\(c.id.uuidString)", group: .materials, symbol: DocWords.symbol(c), title: c.title,
                           subtitle: DocShelf.quickSubtitle(c),
                           action: .command(commandPrefix + c.id.uuidString),
-                          keywords: (DocGroup.of(c) == .sheets ? ["таблица", "table", "sheet"] : []) + ["документ", "document", "файл", c.ext], searchSubtitle: false)
+                          keywords: (DocGroup.of(c) == .sheets ? ["таблица", "table", "sheet"] : []) + ["документ", "document", "файл", c.ext], searchSubtitle: false, modified: c.modified)
         }
     }
 

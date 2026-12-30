@@ -253,7 +253,11 @@ final class MailMessageModel: ObservableObject {
     /// Письмо как пришло — для «Сохранить…» и вложений.
     private(set) var raw: Data?
 
-    init(model: MailModel, header: MailHeader) { (self.model, self.header) = (model, header) }
+    private let local: Bool
+    init(model: MailModel, header: MailHeader) {
+        (self.model, self.header) = (model, header)
+        local = model.localMessage == header.key
+    }
 
     var box: MailBox? { model.box(header.box) }
     var route: MailImageRoute { MailImageRoute.of(box, resolved: model.deps.resolve) }
@@ -263,14 +267,26 @@ final class MailMessageModel: ObservableObject {
     func load() async {
         model.deps.defaults.removeObject(forKey: Self.oldAlwaysKey)
         do {
-            let data = try await model.engine.body(header.key)
+            let data: Data
+            if local {
+                guard let saved = try await model.storage.bodies.read(header.key) else {
+                    let hint = String(localized: "На этом Mac нет полного текста письма.")
+                    content = .text(header.preview.isEmpty ? hint : header.preview + "\n\n" + hint)
+                    return
+                }
+                data = saved
+            } else {
+                data = try await model.engine.body(header.key)
+            }
+            guard !Task.isCancelled, !model.deps.isLocked() else { return }
             raw = data
             // Разбор и чистка — в стороне от главного потока: письмо с вложениями на мегабайты не подвешивает окно.
             let read = await Task.detached(priority: .userInitiated) { Self.read(data) }.value
+            guard !Task.isCancelled, !model.deps.isLocked() else { return }
             parsed = read.parsed
             if let safe = read.safe {
                 content = .html(safe)
-                if route.allows, isAlways { showsImages = true }
+                if !local, route.allows, isAlways { showsImages = true }
             } else {
                 content = .text(read.text)
             }
@@ -308,12 +324,13 @@ final class MailMessageModel: ObservableObject {
 // MARK: - Вид письма
 
 struct MailMessageColumn: View {
+    private struct MessageID: Hashable { let key: MailMessageKey; let local: Bool }
     @ObservedObject var model: MailModel
     let showsBack: Bool
 
     var body: some View {
         if let header = model.header(model.opened) {
-            MailMessageView(message: MailMessageModel(model: model, header: header), showsBack: showsBack).id(header.key)
+            MailMessageView(message: MailMessageModel(model: model, header: header), showsBack: showsBack).id(MessageID(key: header.key, local: model.localMessage == header.key))
         } else {
             ContentUnavailableView {
                 Label(model.selection.count > 1 ? MailWords.selected(model.selection.count) : MailWords.pickMessage, systemImage: "envelope.open")

@@ -277,6 +277,47 @@ actor MailIndex {
         storedOrder = order
     }
 
+    /// Для ⌘K читаем только тему и отправителя. Никаких тел, кодов, ссылок и адресов получателей.
+    struct QuickHeader: Sendable {
+        let key: MailMessageKey
+        let subject: String
+        let from: MailAddress
+        let date: Date
+    }
+
+    func quickHeaders(words: [String], boxes: Set<UUID>, limit: Int) async throws -> [QuickHeader] {
+        try Task.checkCancellation()
+        try await gate()
+        guard !boxes.isEmpty, limit > 0 else { return [] }
+        let result = try with { d -> [QuickHeader] in
+            var args: [SQLConvertible] = [Array(boxes).sqlList]
+            var sql = """
+                SELECT box, folder, validity, uid, subject, from_name, from_addr, date
+                FROM messages WHERE box IN (SELECT value FROM json_each(?))
+                """
+            for word in words.prefix(QuickOpenText.termLimit) {
+                // Поле search включает начало текста. Само по себе совпадение в нём не годится.
+                sql += " AND instr(search, ?) > 0 AND kaban_contains(subject || char(10) || from_name || char(10) || from_addr, ?)"
+                args.append(word.lowercased())
+                args.append(word)
+            }
+            sql += " ORDER BY \(words.isEmpty ? "" : "+")date DESC, box, folder, validity, uid LIMIT ?"
+            args.append(limit)
+            var rows: [QuickHeader] = []
+            try d.read(sql, args, cancellable: true) { row in
+                guard let box = row.uuid("box"), let date = row.date("date") else { return }
+                let key = MailMessageKey(box: box, folder: Self.folder(row.int("folder")),
+                                         uidValidity: UInt32(clamping: row.int("validity")), uid: UInt32(clamping: row.int("uid")))
+                let from = MailAddress(name: row.string("from_name"), address: row.string("from_addr"))
+                rows.append(QuickHeader(key: key, subject: row.string("subject"), from: from, date: date))
+            }
+            return rows
+        }
+        try Task.checkCancellation()
+        try await gate()
+        return result
+    }
+
     /// Страница списка: `MailQuery.pageSize` строк, `number` с нуля.
     func page(_ query: MailQuery, number: Int = 0) async throws -> MailPage {
         try await gate()

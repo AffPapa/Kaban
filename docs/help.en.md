@@ -103,6 +103,8 @@ While you have few profiles, First steps are shown on Home and above the table: 
 
 ## Kaban Hub
 
+In the full sidebar, choose Activity and Sleeping Tabs next to Settings. Check how many profiles are open now and how many you have used since launch. Choose Check and Sleep next to a background tab. Save your work first. The page may reload when it wakes up.
+
 Everything is managed in one window, Kaban Hub: press <kbd>⇧⌘P</kbd>, click Hub in the window toolbar, or choose Profiles → Kaban Hub. The sidebar is arranged by task: Home and Inbox, profiles with their groups, lists, stages and tags, then Web, Writing, Mail and Tools — the full order is in [Hub sidebar](#guide-pultsidebar). On a normal launch, Kaban Hub opens above restored browser windows. Press <kbd>⌘,</kbd> or click the gear. Settings open in the Hub when it is active and in a tab when a profile window is active. For a separate window, hold ⌥ when choosing Settings… or turn on Settings → Advanced → Settings in a separate window. From a profile window, <kbd>⇧⌘P</kbd> and the Hub button take you to that profile; from anywhere else Kaban Hub opens where you left it. All sections are also in the Tools menu.
 
 **Home** is where Kaban starts: a page of blocks — profiles, things to do, documents, email. How it is arranged, and how to put the profiles table back on it, is in [Home](#guide-home).
@@ -303,6 +305,8 @@ Right-click a chat tab to keep it as a Narrow Column; its links open in the othe
 
 ## Quick Open: shortcuts
 
+Press ⌘K to find a sender, subject, phrase in a document or spreadsheet value on this Mac. Mail search uses locally saved IMAP headers. Choose the current profile or group to narrow the results. Choose All Results to include shared documents. Leave the field blank for recent work. To search the web, click the web search row or select it and press ⌘↩.
+
 <kbd>⌘K</kbd> also matches the first letters of words: <kbd>np</kbd> finds the “New Profile with Proxy” command, <kbd>sb</kbd> finds a profile named Shop Brazil. The numbers on the right of the first nine rows are <kbd>⌘1…9</kbd>: pick a row without the arrows. A line with arithmetic is calculated on the spot: <kbd>1500*1.2</kbd>, <kbd>340+20%</kbd> (plus 20 percent), <kbd>20% of 340</kbd>; the answer is the first row and <kbd>↩</kbd> copies it. Dates, addresses and proxy lines are not calculated. None of this goes to the internet.
 
 With an empty field, <kbd>⌘K</kbd> shows the five most recently closed tabs of this window, and a word also finds older ones: <kbd>↩</kbd> brings back exactly that tab, in its place. The address in the list has no tracking marks. Clearing history and Clear Data for This Website… remove the tabs from here too; closed tabs of a private window live only in memory and disappear with the window.
@@ -486,6 +490,8 @@ Above the Web Panel icons there is a “Notes” icon. Click it and the notes co
 <a name="guide-documents"></a>
 
 ## Documents
+
+Open Document Trash to recover a document within 30 days, even after restarting Kaban. In a text document or spreadsheet, choose Version History and restore an earlier version as a copy. The current document stays intact. Kaban saves the previous version at most once every five minutes as you edit, up to 20 versions and 64 MiB per document.
 
 Hub → “Documents”: tables, texts and files right in Kaban, with no network. The window bar has search and the Create button with the plus sign: “New Table” and “New Text” create a document, “Open File…” takes a file from this Mac; you can also drag files into the section. Open a document with a double-click or <kbd>↩</kbd>; right-click to rename, pin to top, save as a file or delete (you can “Undo” for two minutes). Everything is saved automatically.
 
@@ -963,6 +969,8 @@ An Octo Browser export file and a Multilogin .zip archive are encrypted, and onl
 
 ## Backing up Kaban data and restoring it
 
+To recover one profile, choose Restore from Backup, select the file and find the profile. Confirm to create a new profile with its original appearance, note, device and protection settings. Passwords, cookies, proxies, groups, bookmarks and history are excluded. Configure the connection before opening the profile. Database backups exclude documents, notes and mail.
+
 ### Where to find your files
 
 In Finder, press **⇧⌘G**. For a build from this repository, enter `~/Library/Containers/com.github.affpapa.kaban/Data/Library/Application Support/Kaban/`. The original app uses `app.kaban.browser` and the test build uses `app.kaban.browser.dev`. The container depends on the build. Quit the app before copying files.
@@ -979,11 +987,11 @@ In Finder, press **⇧⌘G**. For a build from this repository, enter `~/Library
 
 **Before changing Macs**, export documents and notes separately. Use the profile transfer command for cookies. Store your encrypted backup outside the Mac and keep its password separately. Temporary addresses and incoming messages also live on the temporary mail service.
 
-A backup is one file with everything you’ve set up in Kaban. Settings → Backup → Back Up Now… (or <kbd>⌘K</kbd> → Back Up Kaban Data…). Choose where to save the file and set a password. The password can’t be recovered: if you forget it, the backup won’t open. Before saving a backup, Kaban asks for Touch ID or this Mac’s password: a backup holds all website and proxy passwords and setup keys for sign-in codes. The same applies when you set, change or remove the Password for Scheduled Backups. A password made only of digits is not accepted for a backup.
+A backup is a file with your Kaban profiles and settings. Settings → Backup → Back Up Now… (or <kbd>⌘K</kbd> → Back Up Kaban Data…). Choose where to save the file and set a password. The password can’t be recovered: if you forget it, the backup won’t open. Before saving a backup, Kaban asks for Touch ID or this Mac’s password: a backup holds all website and proxy passwords and setup keys for sign-in codes. The same applies when you set, change or remove the Password for Scheduled Backups. A password made only of digits is not accepted for a backup.
 
 A backup holds profiles, proxies, groups, tags, stages, reminders, templates, Passwords entries, bookmarks, history and settings. A backup you make with the button always has a password, and it also holds website and proxy passwords, setup keys for sign-in codes and backup codes. **Cookies and website data are not part of a backup.** On this Mac they stay where they are; on another Mac, profiles from a backup arrive without their website sign-ins. Sign-ins travel in a profile file — see [Move a profile to another Mac](#guide-move).
 
-Automatic Backup is in the same place: once a day or once a week, with Backups to keep setting how many of the latest ones stay. It is off until you turn it on. Set the Password for Scheduled Backups: without it, website and proxy passwords don’t go into those backups. Scheduled backups are stored on this same Mac, inside Kaban’s data (the Show Backups in Finder button). They save you from an accidental mistake, but if the disk fails or the Mac is lost, they are lost together with the database. So from time to time make a backup with the button and keep it somewhere of your own — an external disk or another computer.
+Turn on daily or weekly backups. Kaban stores them internally by default. To use a different drive, set a scheduled backup password and choose a folder. Keep the password in a safe place. If a drive is unavailable, reconnect it and check the backup status. Remove old files from the chosen folder manually. Internal backups without a password exclude website and proxy passwords.
 
 Restore from Backup… is in the same settings and in <kbd>⌘K</kbd>. Choose the file and enter the password: Kaban shows what the backup holds and what is in the app now. Before replacing your data, it asks for Touch ID or this Mac’s password. Protection settings are not taken from the backup: Kaban Lock, Touch ID for passwords, “Hide logins”, what notifications show and the backup schedule stay as they are on this Mac now. If Kaban quits in the middle of a replacement, on the next launch it finishes it or puts everything back — and tells you which. If Kaban doesn’t restart within 15 minutes, the replacement is not carried out: restore from the backup again. After Replace and Restart it saves a backup of the current state on its own, quits, replaces the data and opens again; if it doesn’t open by itself, open it. Profiles, proxies, Passwords entries, bookmarks, history and settings become what they were in the backup; cookies and website data aren’t touched. If the password is wrong, the file is damaged or the replacement fails, all your data stays as it was, and Kaban tells you so.
 
