@@ -1,0 +1,45 @@
+# XcodeGen and local Xcode state
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+*.xcuserstate
+DerivedData/
+.build/
+build/
+archives/
+*.xcarchive/
+*.xcresult/
+*.dSYM/
+*.app/
+*.ipa
+*.dmg
+*.pkg
+
+# Machine-local configuration and signing material
+.DS_Store
+.env
+.env.*
+!.env.example
+.secrets/
+*.local.xcconfig
+*.p8
+*.p12
+*.key
+*.pem
+*.mobileprovision
+*.provisionprofile
+
+# Local runs and user data
+__pycache__/
+*.log
+*.kabanprofile
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite3
+*.eml
+
+*.kabanbackup

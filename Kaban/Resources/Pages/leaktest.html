@@ -1,0 +1,253 @@
+<!doctype html><html lang=ru><head><meta charset=utf-8><title>__T_TITLE__</title>
+<meta name=viewport content="width=device-width">
+<style>
+:root{color-scheme:light dark;font:15px -apple-system,system-ui,sans-serif}
+body{max-width:820px;margin:40px auto;padding:0 20px}
+h1{font-size:26px;margin-bottom:4px}.sub{color:#888;margin-top:0}
+h2{font-size:17px;margin:28px 0 0}
+table{width:100%;border-collapse:collapse;margin-top:10px}td,th{padding:8px 6px;border-bottom:1px solid #8883;vertical-align:top;text-align:left}
+th{font-weight:600;color:#888;font-size:13px}
+table.kv td:first-child{width:44%}.ok{color:#1a9b3c}.bad{color:#d33}.warn{color:#c80}.mono{font-family:ui-monospace,monospace;word-break:break-all}
+.note{color:#888;font-size:13px;margin:6px 0 0}
+#top{display:flex;gap:12px;align-items:center;margin:14px 0 0}
+#sum{flex:1;padding:10px 14px;border-radius:9px;background:#8881;font-weight:600;margin:0}#sum.ok{background:#1a9b3c1f}#sum.warn{background:#c8800f1f}#sum.bad{background:#d333331f}
+#score{font-size:28px;font-weight:700;min-width:84px;text-align:center}
+button{font:inherit;padding:6px 12px;border-radius:7px;border:1px solid #8886;background:#8881;cursor:pointer}
+</style></head><body>
+<h1 id=h></h1>
+<p class=sub id=sub></p>
+<div id=top><div id=score>…</div><p id=sum></p><button id=copy></button></div>
+<table class=kv id=t></table>
+<h2 id=h-real></h2><table id=tw></table><p class=note id=n-real></p>
+<h2 id=h-not></h2><table class=kv id=tn></table>
+<h2 id=h-lies></h2><table class=kv id=tl></table>
+<h2 id=h-lang></h2><table class=kv id=tg></table>
+<h2 id=h-scr></h2><table class=kv id=ts></table>
+<h2 id=h-rtc></h2><table class=kv id=tr></table>
+<script>
+'use strict';
+const EN='__KABAN_LANG__'==='en';const T=(ru,en)=>EN?en:ru;
+const ACCEPT='__KABAN_ACCEPT_LANG__';
+const $=(id)=>document.getElementById(id);
+const esc=(s)=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+$('h').textContent=T('Что видит сайт','What Websites See');
+$('sub').textContent=T('Что видит сайт в этом профиле. Проверка идёт через прокси профиля, как обычная страница.','What a website sees in this profile. The check goes through the profile’s proxy, like a normal page.');
+$('h-real').textContent=T('Окно, фоновые скрипты и встроенные страницы','Window, background scripts and embedded pages');
+// Что включено в этом профиле (сообщает скрипт защиты; сайтам это не видно). Нет ответа — в профиле нет прокси и маскировки.
+const SH=window.kabanShield||{sw:false,fp:false,leak:false};
+$('n-real').textContent=SH.fp
+ ?T('Маскировка действует в окне, во встроенных страницах и в фоновых скриптах. Фоновые службы сайтов (Service Worker) в этом профиле выключены. На сайтах со строгими правилами безопасности — например, GitHub и YouTube — фоновые скрипты видят настоящие часовой пояс, язык и число ядер вашего Mac. Прокси при этом работает: IP-адрес остаётся адресом прокси.',
+    'Masking works in the window, in embedded pages and in background scripts. Website background services (Service Workers) are turned off in this profile. On websites with strict security rules, such as GitHub and YouTube, background scripts see your Mac’s real time zone, language and number of processor cores. The proxy still works: your IP address stays the proxy’s address.')
+ :SH.sw
+ ?T('Маскировка в этом профиле выключена: сайт видит настоящие часовой пояс, язык и устройство. Фоновые службы сайтов (Service Worker) выключены. IP-адрес — адрес прокси.',
+    'Masking is off in this profile: websites see the real time zone, language and device. Website background services (Service Workers) are turned off. The IP address is the proxy’s address.')
+ :T('В этом профиле нет прокси и маскировки: сайт видит этот Mac как есть, фоновые службы сайтов (Service Worker) работают как обычно.',
+    'This profile has no proxy and no masking: websites see this Mac as it is, and website background services (Service Workers) work as usual.');
+$('h-not').textContent=T('Чего маскировка не закрывает','What masking does not cover');
+$('h-lies').textContent=T('Что может выдать маскировку','What could give the masking away');
+$('h-lang').textContent=T('Язык','Language');
+$('h-scr').textContent=T('Экран и окно','Screen and window');
+$('h-rtc').textContent=T('Звонки из браузера (WebRTC)','Browser calls (WebRTC)');
+// --- строки отчёта и оценка
+const report=[];const cats={};
+const W={tz:20,real:20,lies:15,lang:15,rtc:15,scr:10,noise:5};
+function setCat(k,cls){if(k&&W[k]){const o={ok:2,warn:1,bad:0}[cls];if(o===undefined)return;cats[k]=Math.min(cats[k]===undefined?2:cats[k],o);}}
+function row(tb,name,val,cls,id,cat,html){const tr=document.createElement('tr');const a=document.createElement('td');a.textContent=name;const b=document.createElement('td');
+  if(cls)b.className=cls;if(id)b.id=id;if(html)b.innerHTML=val;else b.textContent=val;tr.append(a,b);$(tb).appendChild(tr);
+  report.push({name,el:b});setCat(cat,cls);updateSummary(true);return b;}
+const t='t';
+row(t,T('IP, который видят сайты','IP seen by websites'),T('проверяю…','checking…'),'','ip');
+row(t,T('Страна, город','Country, city'),'…','','geo');
+row(t,T('Часовой пояс прокси / страницы','Proxy / page time zone'),'…','','tz');
+row(t,T('WebTransport (идёт мимо прокси)','WebTransport (bypasses the proxy)'),typeof window.WebTransport==='undefined'?T('отключён','off'):T('включён','on'),typeof window.WebTransport==='undefined'?'ok':'bad');
+const pkcEl=row(t,T('Ключи доступа / WebAuthn','Passkeys / WebAuthn'),T('отключены','off'),'ok');
+if(typeof window.PublicKeyCredential==='function'&&PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable){
+  PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(v=>{pkcEl.textContent=v?T('включены','on'):T('недоступны сайтам','not available to websites');pkcEl.className=v?'warn':'ok';updateSummary(false);}).catch(()=>{});}
+row(t,T('Язык страницы','Page language'),navigator.language+' ('+(navigator.languages||[]).join(', ')+')');
+row(t,T('Экран','Screen'),screen.width+'×'+screen.height+T(', плотность ',', scale ')+devicePixelRatio);
+row(t,T('Ядер процессора','CPU cores'),navigator.hardwareConcurrency);
+row(t,'User-Agent',navigator.userAgent,'mono');
+const hash=(s)=>{let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return (h>>>0).toString(16);};
+const fpCanvas=()=>{const cv=document.createElement('canvas');cv.width=220;cv.height=40;const x=cv.getContext('2d');x.textBaseline='top';x.font='16px Arial';x.fillStyle='#f60';x.fillRect(100,1,62,20);x.fillStyle='#069';x.fillText('Kaban 🐗 отпечаток',2,15);return hash(cv.toDataURL());};
+try{const a=fpCanvas(),b=fpCanvas();row(t,T('Рисунки (canvas)','Graphics (canvas)'),a+(a===b?'':T(' — меняется от раза к разу',' — changes between reads')),a===b?'mono':'mono warn','', 'noise');}catch(e){}
+try{const cv=document.createElement('canvas');cv.width=cv.height=100;const x=cv.getContext('2d');x.fillStyle='#123456';x.fillRect(0,0,100,100);const d=x.getImageData(0,0,100,100).data;
+  let n=0;for(let i=0;i<d.length;i+=4)if(d[i]!==0x12||d[i+1]!==0x34||d[i+2]!==0x56||d[i+3]!==255)n++;
+  row(t,T('Сплошная заливка рисунка','Solid graphics fill'),n?T('изменено точек: ','pixels changed: ')+n+T(' — сайт увидит маскировку',' — websites will see the masking'):T('чистая, как в Safari','clean, like Safari'),n?'warn':'ok','','noise');}catch(e){}
+try{const gl=document.createElement('canvas').getContext('webgl');const d=gl.getExtension('WEBGL_debug_renderer_info');
+  row(t,T('Видеокарта (WebGL)','Graphics (WebGL)'),d?gl.getParameter(d.UNMASKED_VENDOR_WEBGL)+' · '+gl.getParameter(d.UNMASKED_RENDERER_WEBGL):T('скрыто','hidden'));}catch(e){}
+row(t,T('Часовой пояс страницы','Page time zone'),Intl.DateTimeFormat().resolvedOptions().timeZone+T(' (смещение ',' (offset ')+(-new Date().getTimezoneOffset()/60)+T(' ч)',' h)'));
+row(t,T('Память устройства','Device memory'),navigator.deviceMemory===undefined?T('не сообщается (как в Safari)','not reported (like Safari)'):navigator.deviceMemory,navigator.deviceMemory===undefined?'ok':'warn');
+try{const ac=new OfflineAudioContext(1,44100,44100);const o=ac.createOscillator();o.type='triangle';o.frequency.value=10000;const c=ac.createDynamicsCompressor();o.connect(c);c.connect(ac.destination);o.start(0);
+  const el=row(t,T('Звук (AudioContext)','Audio (AudioContext)'),'…','mono');
+  ac.startRendering().then(b=>{const d=b.getChannelData(0);let s=0;for(let i=4500;i<5000;i++)s+=Math.abs(d[i]);el.textContent=s.toFixed(10);});}catch(e){}
+
+// --- окно / воркер / общий воркер / фрейм
+function probeIn(g){return {tz:g.Intl.DateTimeFormat().resolvedOptions().timeZone,off:new g.Date(2026,0,15,12).getTimezoneOffset(),lang:g.navigator.language,
+  intl:g.Intl.NumberFormat().resolvedOptions().locale,cores:g.navigator.hardwareConcurrency,ua:g.navigator.userAgent,platform:g.navigator.platform,wt:typeof g.WebTransport};}
+const PROBE='('+probeIn.toString()+')(self)';
+const FIELDS=[['tz',T('Часовой пояс','Time zone')],['off',T('Смещение, мин','Offset, min')],['lang',T('Язык','Language')],['intl',T('Язык Intl','Intl language')],['cores',T('Ядер','Cores')],['platform','Platform'],['ua','User-Agent'],['wt','WebTransport']];
+const COLS=[['win',T('Окно','Window')],['worker',T('Фоновый скрипт','Background script')],['shared',T('Общий фоновый скрипт','Shared background script')],['frame',T('Фрейм','Frame')]];
+const real={win:probeIn(window)};
+function workerProbe(shared){return new Promise(res=>{const code=shared?'onconnect=e=>e.ports[0].postMessage('+PROBE+')':'postMessage('+PROBE+')';
+  const url='data:text/javascript,'+encodeURIComponent(code);const tm=setTimeout(()=>res(null),4000);
+  try{if(shared){const s=new SharedWorker(url);s.port.onmessage=e=>{clearTimeout(tm);res(e.data);};s.onerror=()=>{clearTimeout(tm);res(null);};}
+      else{const w=new Worker(url);w.onmessage=e=>{clearTimeout(tm);res(e.data);w.terminate();};w.onerror=()=>{clearTimeout(tm);res(null);};}}catch(e){clearTimeout(tm);res(null);}});}
+try{const f=document.createElement('iframe');f.style.display='none';f.srcdoc='<p>';document.body.appendChild(f);real.frame=probeIn(f.contentWindow);f.remove();}catch(e){real.frame=null;}
+const realCell=row('t',T('Окно, фоновые скрипты и встроенные страницы совпадают','Window, background scripts and embedded pages match'),T('проверяю…','checking…'),'','','');
+Promise.all([workerProbe(false),typeof SharedWorker==='function'?workerProbe(true):Promise.resolve(null)]).then(([w,s])=>{
+  real.worker=w;real.shared=s;
+  const tb=$('tw');const hr=document.createElement('tr');hr.innerHTML='<th></th>'+COLS.map(c=>'<th>'+esc(c[1])+'</th>').join('');tb.appendChild(hr);
+  let diff=[];
+  for(const [k,name] of FIELDS){const tr=document.createElement('tr');tr.innerHTML='<td>'+esc(name)+'</td>';const base=real.win&&real.win[k];
+    for(const [c] of COLS){const td=document.createElement('td');const v=real[c];td.className='mono';
+      if(!v){td.textContent='—';}else{td.textContent=String(v[k]);if(String(v[k])!==String(base)){td.className='mono bad';diff.push(name);}}
+      tr.appendChild(td);}
+    tb.appendChild(tr);}
+  diff=[...new Set(diff)];
+  const missing=COLS.filter(c=>!real[c[0]]).map(c=>c[1]);
+  realCell.textContent=diff.length?T('расходятся: ','mismatch: ')+diff.join(', '):missing.length?T('совпадают; не удалось проверить: ','match; could not check: ')+missing.join(', '):T('совпадают','match');
+  realCell.className=diff.length?'bad':'ok';setCat('real',realCell.className);updateSummary(false);});
+
+// --- честно: что закрыть нельзя (WebKit не даёт). Это не замечания к профилю — строки без цвета, в оценку не входят.
+row('tn',T('Фоновые службы сайтов (Service Worker)','Website background services (Service Workers)'),
+  SH.sw?T('выключены в этом профиле: подменить значения внутри службы нельзя, поэтому сайту не дают её поставить','turned off in this profile: values inside a service cannot be masked, so websites are not allowed to install one')
+       :T('работают как обычно; маскировки в них нет','work as usual; there is no masking inside them'),SH.sw?'ok':'','sw-row');
+row('tn',T('Сайты со строгими правилами безопасности','Websites with strict security rules'),
+  T('например, GitHub и YouTube: их фоновые скрипты видят настоящие часовой пояс, язык и число ядер вашего Mac. Такой скрипт может и поставить фоновую службу — Kaban удаляет её, когда в профиле открывается следующая вкладка.',
+    'such as GitHub and YouTube: their background scripts see your Mac’s real time zone, language and number of processor cores. Such a script can also install a background service — Kaban removes it when the next tab opens in the profile.'));
+row('tn',T('Язык в запросах (Accept-Language)','Language in requests (Accept-Language)'),
+  T('всегда язык macOS. Язык профиля меняется только для скриптов страницы, и это расхождение заметно.','always your macOS language. The profile language changes only for page scripts, and websites can notice the difference.'));
+row('tn',T('Видеокарта, шрифты, рисунки','Graphics card, fonts, graphics'),
+  T('у всех профилей на этом Mac общие. Маскировка добавляет к рисункам и звуку небольшой шум; в фоновых скриптах строгих сайтов шума нет, и профили выглядят одинаково.',
+    'shared by all profiles on this Mac. Masking adds slight noise to graphics and audio; background scripts on strict websites get no noise, so profiles look the same there.'));
+
+// --- следы подмены: toString, дескрипторы, проверка из чужого фрейма
+(function(){const lies=[];let fts=null;
+  try{const f=document.createElement('iframe');f.style.display='none';document.body.appendChild(f);fts=f.contentWindow.Function.prototype.toString;}catch(e){}
+  const ts=Function.prototype.toString;const natRe=(n)=>new RegExp('^function '+n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\(\\) \\{\\s*\\[native code\\]\\s*\\}$');
+  const gd=(o,k)=>{try{return Object.getOwnPropertyDescriptor(o,k).get;}catch(e){return null;}};
+  const list=[['Date.prototype.getHours',Date.prototype.getHours,'getHours'],['Date',Date,'Date'],['Intl.DateTimeFormat',Intl.DateTimeFormat,'DateTimeFormat'],
+    ['Intl.NumberFormat',Intl.NumberFormat,'NumberFormat'],['matchMedia',window.matchMedia,'matchMedia'],['getImageData',CanvasRenderingContext2D.prototype.getImageData,'getImageData'],
+    ['toDataURL',HTMLCanvasElement.prototype.toDataURL,'toDataURL'],['Function.prototype.toString',Function.prototype.toString,'toString'],
+    ['navigator.hardwareConcurrency',gd(Navigator.prototype,'hardwareConcurrency'),'get hardwareConcurrency'],['screen.width',gd(Screen.prototype,'width'),'get width'],
+    ['Worker',window.Worker,'Worker'],['RTCPeerConnection',window.RTCPeerConnection,'RTCPeerConnection'],
+    ['credentials.get',window.CredentialsContainer&&CredentialsContainer.prototype.get,'get'],['Element.setAttribute',Element.prototype.setAttribute,'setAttribute']];
+  // Печать функции чтения свойства сверяется с печатью родной нетронутой функции чтения (screen.colorDepth): WebKit
+  // печатает её по-своему, не так, как записано её имя.
+  const refGet=gd(Screen.prototype,'colorDepth');
+  const looks=(name,s)=>name.indexOf('get ')===0&&refGet?s===ts.call(refGet).split('colorDepth').join(name.slice(4)):natRe(name).test(s);
+  for(const [label,f,name] of list){if(typeof f!=='function')continue;
+    try{if(!looks(name,ts.call(f)))lies.push(label+': toString');}catch(e){lies.push(label+': toString');}
+    try{if(fts&&!looks(name,fts.call(f)))lies.push(label+T(': toString из фрейма',': toString from a frame'));}catch(e){}
+    try{if(f.name!==name)lies.push(label+': name');}catch(e){}}
+  [['navigator',navigator],['screen',screen],['navigator.credentials',navigator.credentials]].forEach(([n,o])=>{try{if(o&&Object.getOwnPropertyNames(o).length)lies.push(n+T(': свои свойства',': own properties'));}catch(e){}});
+  try{if('RTCPeerConnection' in window&&window.RTCPeerConnection===undefined)lies.push('RTCPeerConnection = undefined');}catch(e){}
+  row('tl',T('Проверено функций','Functions checked'),String(list.filter(x=>typeof x[1]==='function').length));
+  row('tl',T('Найдено следов','Traces found'),lies.length?lies.join('; '):T('нет — маскировка выглядит как родные функции браузера','none — the masking looks like the browser’s own functions'),lies.length?'bad':'ok','','lies');
+})();
+
+// --- язык: navigator, Intl, числа, заголовок Accept-Language
+(function(){const prim=(s)=>String(s||'').split(/[-_]/)[0].toLowerCase();
+  const nav=navigator.language;const v={
+    'navigator.language':nav,
+    'Intl.DateTimeFormat':Intl.DateTimeFormat().resolvedOptions().locale,
+    'Intl.NumberFormat':Intl.NumberFormat().resolvedOptions().locale,
+    'Intl.Collator':Intl.Collator().resolvedOptions().locale,
+    '(1234.5).toLocaleString()':(1234.5).toLocaleString()};
+  const head=ACCEPT.indexOf('__')===0?'':ACCEPT;const headFirst=head.split(',')[0].split(';')[0].trim();
+  Object.keys(v).forEach(k=>row('tg',k,v[k],'mono'));
+  const intlBad=['Intl.DateTimeFormat','Intl.NumberFormat','Intl.Collator'].filter(k=>prim(v[k])!==prim(nav));
+  row('tg',T('Язык Intl совпадает с языком страницы','Intl language matches the page language'),intlBad.length?T('нет: ','no: ')+intlBad.join(', '):T('да','yes'),intlBad.length?'bad':'ok','','lang');
+  if(headFirst){const ok=prim(headFirst)===prim(nav);
+    row('tg',T('Язык в запросах (Accept-Language)','Language in requests (Accept-Language)'),head+(ok?'':T(' — не совпадает с языком страницы: заголовок WebKit берёт из языков macOS',' — differs from the page language: WebKit takes the header from macOS languages')),ok?'mono ok':'mono warn','','lang');}
+})();
+
+// --- экран и окно
+(function(){
+  row('ts','screen',screen.width+'×'+screen.height+T(', доступно ',', available ')+screen.availWidth+'×'+screen.availHeight+' (availLeft '+screen.availLeft+', availTop '+screen.availTop+')','mono');
+  row('ts',T('Окно (outer / inner)','Window (outer / inner)'),outerWidth+'×'+outerHeight+' / '+innerWidth+'×'+innerHeight+T(', положение ',', position ')+screenX+','+screenY,'mono');
+  const big=outerWidth>screen.width||outerHeight>screen.height||screenX+outerWidth>screen.width+1;
+  row('ts',T('Окно помещается на экране','Window fits the screen'),big?T('нет — окно больше экрана, в Safari так не бывает','no — the window is bigger than the screen; never happens in Safari'):T('да','yes'),big?'bad':'ok','','scr');
+  const q='(min-resolution: 2dppx)';let mq='';try{mq=matchMedia(q).media;}catch(e){}
+  const ok=mq===q;row('ts','matchMedia(…).media',mq+(ok?'':T(' — запрос переписан',' — query rewritten')),ok?'mono ok':'mono bad','','scr');
+  let dprOK=true;try{dprOK=matchMedia('(-webkit-min-device-pixel-ratio: 2)').matches===(devicePixelRatio>=2);}catch(e){}
+  row('ts',T('Плотность и запросы CSS','Pixel ratio and CSS queries'),devicePixelRatio+(dprOK?'':T(' — CSS видит другую плотность',' — CSS sees a different ratio')),dprOK?'ok':'bad','','scr');
+  try{if(window.visualViewport)row('ts','visualViewport.scale',String(visualViewport.scale),'mono');}catch(e){}
+})();
+
+// --- WebRTC: какие адреса собрал бы сайт (без внешних серверов STUN)
+(function(){
+  const names=Object.getOwnPropertyNames(window).filter(k=>/^RTC/.test(k));
+  if(typeof window.RTCPeerConnection!=='function'){
+    row('tr',T('Звонки из браузера (WebRTC)','Browser calls (WebRTC)'),T('отсутствует — у Safari он есть всегда, сайт это заметит','missing — Safari always has it; sites will notice'),'warn','','rtc');return;}
+  row('tr',T('Объектов RTC*','RTC* objects'),String(names.length),'mono');
+  const el=row('tr',T('Адреса, которые видит сайт','Addresses a website can collect'),T('собираю…','collecting…'),'','','');
+  const found=[];let pc;
+  try{pc=new RTCPeerConnection({iceServers:[]});pc.onicecandidate=e=>{if(e.candidate&&e.candidate.candidate)found.push(e.candidate.candidate);};
+    pc.createDataChannel('kaban');pc.createOffer().then(o=>pc.setLocalDescription(o)).catch(()=>{});}catch(e){}
+  setTimeout(()=>{try{pc&&pc.close();}catch(e){}
+    if(!found.length){el.textContent=T('нет — звонки из браузера не выдадут ваш адрес','none — browser calls won’t reveal your address');el.className='ok';}
+    else{const list=found.map(c=>{const p=c.split(' ');return (p[4]||'?')+' ('+(p[7]||'?')+')';});
+      el.textContent=T('найдено: ','found: ')+list.join(', ')+T(' — через звонки из браузера сайт узнал бы ваш настоящий адрес мимо прокси',' — through browser calls a website would learn your real address past the proxy');el.className='bad';}
+    setCat('rtc',el.className);updateSummary(false);},2500);
+})();
+
+// --- итог и оценка
+const regionName=(code,fallback)=>{try{if(code&&Intl.DisplayNames)return new Intl.DisplayNames([EN?'en':'ru'],{type:'region'}).of(String(code).toUpperCase())||fallback;}catch(e){}return fallback;};
+function score(){let s=0,m=0;for(const k in cats){s+=W[k]*cats[k]/2;m+=W[k];}return m?Math.round(100*s/m):null;}
+function updateSummary(pending){
+  const el=$('sum');if(!el)return;
+  const all=document.querySelectorAll('td.bad,td.warn');const bad=document.querySelectorAll('td.bad').length,n=all.length;
+  const sc=score();const se=$('score');se.textContent=sc===null?'…':sc;se.className=sc===null?'':sc>=90?'ok':sc>=60?'warn':'bad';se.title=T('Оценка от 0 до 100','Score from 0 to 100');
+  if(pending&&n===0){el.className='';el.textContent=T('Проверяю…','Checking…');return;}
+  el.className=bad?'bad':n?'warn':'ok';
+  el.textContent=n===0?T('✓ Всё в порядке — сайт не видит ничего подозрительного','✓ All good — nothing suspicious for websites to see')
+                      :T('Замечаний: ','Issues: ')+n+T(' — смотрите красные и оранжевые строки ниже',' — see the red and orange rows below');
+}
+$('copy').textContent=T('Скопировать отчёт','Copy Report');
+function reportText(){const lines=[T('Kaban — что видит сайт','Kaban — What Websites See'),T('Оценка: ','Score: ')+$('score').textContent+'/100',$('sum').textContent,''];
+  report.forEach(r=>lines.push(r.name+': '+r.el.textContent.trim()+(r.el.classList.contains('bad')?' ✗':r.el.classList.contains('warn')?' !':'')));
+  const tb=$('tw');if(tb.rows.length){lines.push('',$('h-real').textContent+':');for(const tr of tb.rows)lines.push(Array.from(tr.cells,c=>c.textContent).join(' | '));}
+  return lines.join('\n');}
+$('copy').onclick=()=>{const txt=reportText();const done=()=>{$('copy').textContent=T('Скопировано','Copied');setTimeout(()=>{$('copy').textContent=T('Скопировать отчёт','Copy Report');},1500);};
+  const ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();
+  let ok=false;try{ok=document.execCommand('copy');}catch(e){}ta.remove();
+  if(ok)done();else if(navigator.clipboard)navigator.clipboard.writeText(txt).then(done,()=>{});};
+window.kabanReport=()=>({score:score(),cats:Object.assign({},cats),real:real,shield:SH,text:reportText()});
+
+// Два сервиса по очереди: ipwho.is, затем ipapi.co. Ответ приводим к одному виду.
+const pageTz=Intl.DateTimeFormat().resolvedOptions().timeZone;
+const SERVICES=[
+  {url:'https://ipwho.is/?r=',map:j=>j&&j.success!==false&&j.ip?{ip:j.ip,cc:j.country_code,country:j.country,city:j.city,tz:(j.timezone&&j.timezone.id)||''}:null},
+  {url:'https://ipapi.co/json/?r=',map:j=>j&&!j.error&&j.ip?{ip:j.ip,cc:j.country_code,country:j.country_name,city:j.city,tz:j.timezone||''}:null},
+];
+function lookup(i){
+  const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),20000);
+  return fetch(SERVICES[i].url+Date.now(),{cache:'no-store',credentials:'omit',signal:ac.signal}).then(r=>r.json()).then(j=>{
+    clearTimeout(tm);const v=SERVICES[i].map(j);if(!v)throw new Error('bad answer');return v;
+  }).catch(e=>{clearTimeout(tm);if(i+1<SERVICES.length)return lookup(i+1);throw e;});
+}
+// Медленный прокси может не ответить с первого раза — три попытки, затем кнопка «Проверить ещё раз».
+function checkIP(n){
+  const ipEl=$('ip'),geo=$('geo'),tz=$('tz');
+  ipEl.className='';ipEl.textContent=T('проверяю…','checking…');geo.className='';geo.textContent='…';tz.className='';tz.textContent='…';
+  updateSummary(true);
+  lookup(0).then(v=>{
+    ipEl.textContent=v.ip;
+    geo.textContent=[regionName(v.cc,v.country),v.city].filter(Boolean).join(', ')||'—';
+    const ptz=v.tz;
+    tz.textContent=(ptz||'—')+' / '+pageTz+(ptz&&ptz!==pageTz?T(' — не совпадают, сайт это заметит',' — mismatch, sites will notice'):'');
+    tz.className=ptz&&ptz!==pageTz?'warn':ptz?'ok':'';
+    if(ptz){delete cats.tz;setCat('tz',tz.className);}
+    updateSummary(false);
+  }).catch(e=>{
+    if(n<3){setTimeout(()=>checkIP(n+1),1500);return;}
+    ipEl.className='bad';
+    ipEl.textContent=T('сервисы проверки не ответили — прокси медленный или не работает. ','the lookup services did not answer — the proxy is slow or down. ');
+    const b=document.createElement('button');b.textContent=T('Проверить ещё раз','Check again');b.onclick=()=>checkIP(1);ipEl.appendChild(b);
+    geo.textContent='—';tz.textContent='— / '+pageTz;
+    updateSummary(false);
+  });
+}
+checkIP(1);
+</script></body></html>

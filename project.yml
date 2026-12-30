@@ -1,0 +1,58 @@
+name: Kaban
+options:
+  bundleIdPrefix: com.github.affpapa
+  deploymentTarget:
+    macOS: "14.4"
+  developmentLanguage: ru
+  createIntermediateGroups: true
+configs:
+  Debug: debug
+  Test: debug
+  Release: release
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.4"
+    MARKETING_VERSION: "1.1"
+    CURRENT_PROJECT_VERSION: "4"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    ENABLE_HARDENED_RUNTIME: YES
+    SWIFT_STRICT_CONCURRENCY: complete
+    DEAD_CODE_STRIPPING: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  Kaban:
+    type: application
+    platform: macOS
+    sources:
+      - path: Kaban
+        excludes:
+          - "Resources/Info.plist"
+          - "Resources/Kaban.entitlements"
+    settings:
+      base:
+        PRODUCT_NAME: Kaban
+        PRODUCT_BUNDLE_IDENTIFIER: $(KABAN_APP_ID)
+        KABAN_APP_ID: com.github.affpapa.kaban
+        KABAN_PROFILE_FILE_RANK: Alternate
+        INFOPLIST_FILE: Kaban/Resources/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Kaban/Resources/Kaban.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
+        OTHER_LDFLAGS: "-lsqlite3"
+      configs:
+        Test:
+          KABAN_APP_ID: com.github.affpapa.kaban.dev
+          KABAN_PROFILE_FILE_RANK: Alternate
+          LM_ENABLE_LINK_GENERATION: NO
+        Release:
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+schemes:
+  Kaban:
+    build:
+      targets:
+        Kaban: all
+    run:
+      config: Debug

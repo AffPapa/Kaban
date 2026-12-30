@@ -1,0 +1,89 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Политика приватности Kaban</title>
+<style>:root{color-scheme:light dark}body{font:15px/1.6 -apple-system}</style></head><body>
+<main style="max-width:760px;margin:40px auto;padding:0 24px;line-height:1.55">
+<h1>Политика приватности Kaban: Browser &amp; Workspace</h1>
+<p><b>Коротко: Kaban ничего о вас не собирает и не отправляет разработчику — кроме одного необязательного раздела — временной почты.</b> Если вы ею пользуетесь, ваши временные адреса и письма на них хранятся на нашем сервере: письма — до 30 дней. Аналитики, рекламы и счётчиков в приложении нет.</p>
+<h2>Что хранится и где</h2>
+<ul>
+<li>Профили, закладки, история, настройки сайтов, журнал прогрева и профиля, напоминания, быстрые ответы и сценарии — в базе приложения на вашем Mac (папка приложения в песочнице macOS).</li>
+<li>Куки и данные сайтов — в отдельном хранилище WebKit для каждого профиля, на вашем Mac.</li>
+<li>Пароли сайтов, ключи кодов двухэтапного входа, запасные коды и пароли прокси — в Связке ключей macOS. Коды входа Kaban считает на вашем Mac, без сети. Почта, телефон и заметка записи в «Паролях» — в базе приложения.</li>
+<li>Эти данные не покидают Mac, пока вы сами не сохраните их в файл (файл профиля, копия базы, куки, пароли) или не скопируете в буфер обмена. Скопированные пароли, коды входа и куки помечены «только этот Mac»: на другие ваши устройства Apple общий буфер обмена их не передаёт.</li>
+</ul>
+<p>Документы, таблицы и заметки — файлы в папке приложения на вашем Mac; в сеть они не ходят. Письма ваших почтовых ящиков и временных адресов, которые Kaban загрузил, тоже лежат на вашем Mac; пароли ящиков — в Связке ключей.</p>
+<p>Уведомления сайтов показывает macOS на вашем Mac, и только пока вкладка сайта открыта. Они никуда не отправляются: серверов уведомлений у Kaban нет. Разрешение предлагается только сайтам с защищённым адресом (https). В уведомлении — имя профиля и сайт; имя профиля выключается в настройках: «Показывать имя профиля в уведомлении». Если вы включите «Показывать текст сообщения в уведомлении», текст сообщения будет виден в Центре уведомлений и на экране блокировки.</p>
+<p>Копии базы Kaban делает только по вашей кнопке или по расписанию, которое вы включили сами. Копия, сделанная кнопкой, сохраняется туда, куда вы указали, и закрыта паролем. Копии по расписанию лежат на вашем Mac, в данных приложения, и никуда не отправляются. Пароли сайтов и прокси попадают только в копию с паролем. Куки и данные сайтов в копию не входят.</p>
+<p>Замок Kaban убирает окна с экрана, пока вы не подтвердите себя Touch ID или паролем Mac. Это шторка от чужих глаз, а не шифрование: данные на диске защищают пароль входа в Mac и FileVault.</p>
+<h2>Какие запросы уходят в сеть</h2>
+<ul>
+<li>Сайты, которые вы открываете, — напрямую или через прокси, который вы указали для профиля.</li>
+<li>Подсказки поиска — к выбранной вами поисковой системе (можно выключить в настройках).</li>
+<li>Проверка прокси — к открытым сервисам определения адреса (ipwho.is, ipapi.co) через сам прокси; они видят только адрес прокси. Kaban проверяет прокси сам: новый — сразу после добавления, прокси профиля — перед открытием его окна и перед прогревом, а ещё когда вы назначаете профилю прокси или заменяете его.</li>
+<li>Страница «Что видит сайт» — к тем же двум сервисам, так же, как сайты этого профиля: через его прокси, а у профиля без прокси — напрямую, и тогда сервис видит настоящий адрес вашего Mac.</li>
+<li>Значки сайтов на вкладках — к самому сайту или к серверу, который сайт назвал адресом значка, так же, как страницы сайта: через прокси профиля, а у профиля без прокси — напрямую; куки не отправляются.</li>
+<li>Режим чтения — к сайту статьи и серверам её картинок: картинки запрашиваются ещё раз, через прокси профиля, а у профиля без прокси — напрямую; куки не отправляются, блокировщик рекламы на эти запросы не действует.</li>
+<li>Почта — если вы добавили свой ящик (Яндекс, Gmail или другой сервер IMAP), Kaban соединяется с почтовой службой этого ящика через прокси профиля, к которому ящик привязан; без прокси — только если вы сами разрешили это для ящика. Kaban только читает письма: в ящике ничего не меняется. К разработчику письма и пароль ящика не попадают.</li>
+<li>Временная почта — к нашему серверу (aff.top), только если вы открыли этот раздел: напрямую, с адреса вашей сети, не через прокси профилей. Что хранится на сервере, сказано ниже.</li>
+<li>Прогрев — к общеизвестным сайтам из списка (новости, магазины, поиск) через прокси профиля. Новый профиль с прокси Kaban прогревает сам; напрямую, без прокси, такой прогрев не идёт. Выключается в настройках: «Прогревать новые профили».</li>
+<li>Проверка новых сообщений — если вкладка мессенджера или сайта, которому вы разрешили уведомления, уснула, Kaban время от времени (не чаще раза в 15 минут) ненадолго загружает её, чтобы обновить число непрочитанного: так же, как сам сайт, — через прокси профиля, а у профиля без прокси — напрямую.</li>
+<li>Telegram сбоку — если вы подключили аккаунт, Kaban открывает веб-версию Telegram путём, который вы для него выбрали: через прокси или напрямую. Аккаунт «Всегда на связи» открыт, пока запущен Kaban (у первых трёх это включено сразу, можно выключить), остальные ненадолго загружаются раз в 15 минут. Прокси аккаунта проверяется перед открытием, а если не ответил — раз в пять минут. Вход хранится в отдельном хранилище на вашем Mac.</li>
+<li>Перевод страниц делает сам Mac, текст никуда не уходит; язык перевода macOS скачивает у Apple один раз, после вашего нажатия.</li>
+<li>Ссылка смены адреса прокси (кнопки «Сменить адрес» и «Сменить адрес и повторить») — к адресу, который дал ваш поставщик прокси, напрямую, не через прокси: поставщик видит настоящий адрес вашего Mac — как и при каждом вашем подключении к прокси. Только когда вы сами нажали эту кнопку; ответ поставщика Kaban не читает и не записывает. Сама ссылка (с ключом поставщика) хранится в базе Kaban на этом Mac; по ссылке http ключ и адрес вашего Mac видны в сети по пути к поставщику — берите ссылку https.</li>
+</ul>
+<p><a href="kaban://data">Подробно: ваши данные только на этом Mac</a></p>
+<h2>Временная почта: что хранится на нашем сервере</h2>
+<p>«Временная почта» — необязательный раздел. Пока вы его не открывали, Kaban к нашему серверу не обращается. Если вы получили временный адрес, на нашем сервере (aff.top) хранятся:</p>
+<ul>
+<li>Ключ установки — случайная строка, которую Kaban создал на вашем Mac. Сервер хранит только её хеш (SHA-256) и день последнего обращения. По ключу сервер знает, что ваши адреса принадлежат одной установке Kaban.</li>
+<li>Ваши временные адреса и их сроки. Адрес выдаётся на срок до 90 дней, его можно продлить.</li>
+<li>Письма, пришедшие на эти адреса: отправитель, тема, текст, а от вложений — только названия и размеры (сами вложения сервер не сохраняет). Письмо хранится до 30 дней, потом стирается.</li>
+<li>Имя адреса, который вы удалили или срок которого вышел, — без писем и без связи с вашей установкой, чтобы этот адрес не выдали другому человеку.</li>
+</ul>
+<p>Запросы временной почты идут напрямую с адреса вашей сети, не через прокси профилей, поэтому сервер видит этот адрес, как его видит любой сайт. В базу временной почты адрес сети не записывается, но может попасть в обычный журнал веб-сервера. Письма и запросы проходят через сеть Cloudflare, которая обслуживает наш сайт. Заметки к адресам и привязка адреса к профилю остаются на вашем Mac.</p>
+<p>Имени, учётной записи и другой почты сервер не спрашивает. Эти данные нужны только для работы временной почты: они не используются для рекламы и слежения и не передаются третьим лицам.</p>
+<p>Стереть адреса и письма с сервера можно в любой момент: в настройках раздела «Временная почта» — «Удалить всё и забыть меня».</p>
+<h2>Что мы не делаем</h2>
+<ul><li>Не собираем статистику, не отслеживаем, не передаём данные третьим лицам, не показываем рекламу.</li></ul>
+<h2>Удаление</h2>
+<p>Удаление профиля стирает его хранилище, историю, пароли, ключи кодов входа и скрытые строки. В копиях базы, сделанных раньше, такой профиль остаётся — удалите и старые копии. Удаление приложения удаляет всё на вашем Mac, кроме копий, которые вы сохранили в своё место. Временные адреса и письма на нашем сервере оно не стирает: сначала нажмите «Удалить всё и забыть меня» — иначе письма сотрутся сами через 30 дней, а адреса — когда выйдет их срок.</p>
+<h2>Цена</h2>
+<p>Kaban полностью бесплатный: без подписок, покупок и рекламы.</p>
+<hr>
+<h1>Kaban: Browser &amp; Workspace — Privacy Policy</h1>
+<p><b>In short: Kaban does not collect any data about you or send it to the developer — except for one optional section, Temporary Mail.</b> If you use it, your temporary addresses and the messages sent to them are stored on our server: messages for up to 30 days. The app has no analytics, ads or trackers.</p>
+<p>Profiles, bookmarks, history, settings, reminders, quick replies and scenarios are stored on your Mac inside the app sandbox. Cookies and website data are kept in a separate WebKit store per profile. Website passwords, setup keys for two-step sign-in codes, backup codes and proxy passwords are stored in the macOS Keychain. Sign-in codes are generated on your Mac, with no network involved. The email, phone and note of a Passwords entry are in the app’s database. Nothing leaves your Mac unless you save it to a file (a profile file, a backup, cookies, passwords) or copy it to the clipboard yourself. Copied passwords, sign-in codes and cookies are marked “this Mac only”: Universal Clipboard doesn’t pass them to your other Apple devices.</p>
+<p>Documents, spreadsheets and notes are files in the app’s folder on your Mac; they never use the network. Messages from your mailboxes and temporary addresses that Kaban has downloaded are also kept on your Mac; mailbox passwords are stored in the Keychain.</p>
+<p>Website notifications are shown by macOS on your Mac, and only while the website’s tab is open. They aren’t sent anywhere: Kaban has no notification servers. The permission is offered only to websites with a protected address (https). A notification shows the profile name and the website; you can turn the profile name off in Settings: “Show the profile name in notifications”. If you turn on “Show message text in notifications”, the message text is visible in Notification Center and on the Lock Screen.</p>
+<p>Kaban makes backups of its data only when you click the button or on a schedule you turned on yourself. A backup made with the button is saved where you choose and is protected with a password. Scheduled backups are stored on your Mac, inside the app’s data, and aren’t sent anywhere. Website and proxy passwords go only into a backup with a password. Cookies and website data are not part of a backup.</p>
+<p>Kaban Lock takes the windows off the screen until you confirm it’s you with Touch ID or your Mac’s password. It is a curtain against prying eyes, not encryption: the data on disk is protected by your Mac login password and FileVault.</p>
+<p>Network requests go only to:</p>
+<ul>
+<li>The websites you open — directly or through the proxy you set for the profile.</li>
+<li>Search suggestions — to the search engine you chose (can be turned off in Settings).</li>
+<li>Proxy check — to public IP lookup services (ipwho.is, ipapi.co) through the proxy itself; they see only the proxy’s address. Kaban checks proxies on its own: a new proxy right after you add it, a profile’s proxy before its window opens and before warm-up, and also when you assign a proxy to a profile or replace it.</li>
+<li>The “What Websites See” page — to the same two services, the same way as the profile’s websites: through its proxy, or directly if the profile has no proxy, and then the service sees your Mac’s real address.</li>
+<li>Website icons on tabs — to the website itself or to the server the website named as the icon’s address, the same way as the website’s pages: through the profile’s proxy, or directly if the profile has no proxy; no cookies are sent.</li>
+<li>Reader — to the article’s website and the servers of its images: the images are requested again, through the profile’s proxy, or directly if the profile has no proxy; no cookies are sent, and the ad blocker doesn’t apply to these requests.</li>
+<li>Email — if you added your own mailbox (Yandex, Gmail or another IMAP server), Kaban connects to that mailbox’s mail service through the proxy of the profile the mailbox belongs to; without a proxy only if you allowed it for this mailbox yourself. Kaban only reads messages: nothing changes in the mailbox. The messages and the mailbox password never reach the developer.</li>
+<li>Temporary Mail — to our server (aff.top), only if you opened this section: directly, from your network address, not through profile proxies. What the server stores is described below.</li>
+<li>Warm-up — to well-known public websites from the list (news, shops, search) through the profile’s proxy. Kaban warms up a new profile with a proxy on its own; without a proxy this warm-up doesn’t run. Turn it off in Settings: “Warm up new profiles”.</li>
+<li>Checking for new messages — if a tab with a messenger or with a website you allowed to show notifications has gone to sleep, Kaban briefly loads it from time to time (no more than once in 15 minutes) to update the unread count: the same way as the website itself, through the profile’s proxy, or directly if the profile has no proxy.</li>
+<li>Telegram beside your pages — if you connected an account, Kaban opens Telegram’s web version the way you chose for it: through a proxy or directly. An “Always Connected” account stays open while Kaban is running (this is on from the start for the first three accounts and can be turned off); the others are briefly loaded every 15 minutes. The account’s proxy is checked before it opens and, if it didn’t respond, every five minutes. The sign-in is kept in separate storage on your Mac.</li>
+<li>Page translation is done by your Mac, and the text isn’t sent anywhere; macOS downloads each language from Apple once, after you click.</li>
+<li>The proxy’s address change link (the Change Address and Change Address and Retry buttons) — to the address your proxy provider gave you, directly, not through the proxy: the provider sees your Mac’s real address, as it does every time you connect to the proxy. Only when you click that button yourself; Kaban doesn’t read or record the provider’s response. The link itself (with the provider’s key) is stored in Kaban’s database on this Mac; with an http link the key and your Mac’s address are visible on the network on the way to the provider — use an https link.</li>
+</ul>
+<h2>Temporary Mail: what is stored on our server</h2>
+<p>Temporary Mail is an optional section. Until you open it, Kaban never contacts our server. If you get a temporary address, our server (aff.top) stores:</p>
+<ul>
+<li>The installation key — a random string Kaban created on your Mac. The server keeps only its hash (SHA-256) and the day of the last request. The key tells the server that your addresses belong to one Kaban installation.</li>
+<li>Your temporary addresses and their terms. An address is issued for up to 90 days and can be extended.</li>
+<li>Messages sent to these addresses: sender, subject, text, and for attachments only their names and sizes (the server does not keep attachment contents). A message is kept for up to 30 days and then erased.</li>
+<li>The name of an address you deleted or that expired — without messages and without a link to your installation, so that the address is not given to someone else.</li>
+</ul>
+<p>Temporary Mail requests go directly from your network address, not through profile proxies, so the server sees that address the way any website does. The network address is not written to the Temporary Mail database, but it may appear in the ordinary web server log. Messages and requests pass through the Cloudflare network that serves our website. Notes on addresses and the link between an address and a profile stay on your Mac.</p>
+<p>The server does not ask for your name, an account or another email. This data is used only to run Temporary Mail: it is not used for advertising or tracking and is not shared with third parties.</p>
+<p>You can erase the addresses and messages from the server at any time: in the Temporary Mail section’s settings, choose “Delete Everything and Forget Me”.</p>
+<p>We do not collect statistics, track you, share data with third parties or show ads. Deleting a profile erases its data; backups made earlier still hold that profile, so delete the old backups too. Deleting the app erases everything on your Mac except backups you saved somewhere of your own. It does not erase temporary addresses and messages on our server: choose “Delete Everything and Forget Me” first — otherwise the messages are erased on their own after 30 days, and the addresses when their term ends.</p>
+<p>Kaban is completely free: no subscriptions, purchases or ads.</p>
+<p><a href="kaban://data">In detail: your data stays on this Mac</a></p>
+</main></body></html>

@@ -1,0 +1,6 @@
+"CFBundleDisplayName" = "Kaban: Browser & Workspace";
+"CFBundleName" = "Kaban";
+"NSCameraUsageDescription" = "Websites you open may ask for access to the camera for video calls.";
+"NSHumanReadableCopyright" = "© 2026 Kaban";
+"NSLocationUsageDescription" = "Websites may ask for your location. Kaban asks for permission for each website.";
+"NSMicrophoneUsageDescription" = "Websites you open may ask for access to the microphone for calls and voice messages.";

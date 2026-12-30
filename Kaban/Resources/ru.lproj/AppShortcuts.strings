@@ -1,0 +1,11 @@
+/* Фразы готовых команд (Kaban/Intents/KabanIntents.swift). */
+"Открыть профиль в ${applicationName}" = "Открыть профиль в ${applicationName}";
+"Открыть группу в ${applicationName}" = "Открыть группу в ${applicationName}";
+"Создать профили в ${applicationName}" = "Создать профили в ${applicationName}";
+"Запустить прогрев в ${applicationName}" = "Запустить прогрев в ${applicationName}";
+"Проверить прокси в ${applicationName}" = "Проверить прокси в ${applicationName}";
+"Закрыть все окна профилей в ${applicationName}" = "Закрыть все окна профилей в ${applicationName}";
+"Скрыть ${applicationName}" = "Скрыть ${applicationName}";
+"Остановить всю автоматику в ${applicationName}" = "Остановить всю автоматику в ${applicationName}";
+"Запустить сценарий в ${applicationName}" = "Запустить сценарий в ${applicationName}";
+"Найти профили в ${applicationName}" = "Найти профили в ${applicationName}";
