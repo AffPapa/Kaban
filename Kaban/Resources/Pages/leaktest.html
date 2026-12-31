@@ -52,9 +52,7 @@ $('h-rtc').textContent=T('Звонки из браузера (WebRTC)','Browser 
 const report=[];const cats={};
 const W={tz:20,real:20,lies:15,lang:15,rtc:15,scr:10,noise:5};
 function setCat(k,cls){if(k&&W[k]){const o={ok:2,warn:1,bad:0}[cls];if(o===undefined)return;cats[k]=Math.min(cats[k]===undefined?2:cats[k],o);}}
-function row(tb,name,val,cls,id,cat,html){const tr=document.createElement('tr');const a=document.createElement('td');a.textContent=name;const b=document.createElement('td');
-  if(cls)b.className=cls;if(id)b.id=id;if(html)b.innerHTML=val;else b.textContent=val;tr.append(a,b);$(tb).appendChild(tr);
-  report.push({name,el:b});setCat(cat,cls);updateSummary(true);return b;}
+
 const t='t';
 row(t,T('IP, который видят сайты','IP seen by websites'),T('проверяю…','checking…'),'','ip');
 row(t,T('Страна, город','Country, city'),'…','','geo');
@@ -96,9 +94,9 @@ try{const f=document.createElement('iframe');f.style.display='none';f.srcdoc='<p
 const realCell=row('t',T('Окно, фоновые скрипты и встроенные страницы совпадают','Window, background scripts and embedded pages match'),T('проверяю…','checking…'),'','','');
 Promise.all([workerProbe(false),typeof SharedWorker==='function'?workerProbe(true):Promise.resolve(null)]).then(([w,s])=>{
   real.worker=w;real.shared=s;
-  const tb=$('tw');const hr=document.createElement('tr');hr.innerHTML='<th></th>'+COLS.map(c=>'<th>'+esc(c[1])+'</th>').join('');tb.appendChild(hr);
+  const tb=$('tw');
   let diff=[];
-  for(const [k,name] of FIELDS){const tr=document.createElement('tr');tr.innerHTML='<td>'+esc(name)+'</td>';const base=real.win&&real.win[k];
+  for(const [k,name] of FIELDS){const tr=document.createElement('tr');const base=real.win&&real.win[k];
     for(const [c] of COLS){const td=document.createElement('td');const v=real[c];td.className='mono';
       if(!v){td.textContent='—';}else{td.textContent=String(v[k]);if(String(v[k])!==String(base)){td.className='mono bad';diff.push(name);}}
       tr.appendChild(td);}
