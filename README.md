@@ -1,85 +1,123 @@
-# Kaban для macOS — один браузер, отдельный профиль для каждого проекта
+<div align="center">
 
-[English](README.en.md) · [Руководство](docs/help.md) · [Как участвовать](CONTRIBUTING.md) · [Безопасность](SECURITY.md)
+<img src="docs/assets/logo-256.png" width="144" height="144" alt="Kaban app icon: a red boar">
 
-[Справка на сайте](https://browser.free/kaban/help) · [English web guide](https://browser.free/en/kaban/help)
+# Kaban: Browser & Workspace
 
-Kaban позволяет работать с несколькими аккаунтами одного сайта одновременно. Каждый профиль открывается в своём окне WebKit и хранит собственные куки и данные сайтов. В пульте можно найти нужный профиль, открыть его вкладки и вернуться к документам, заметкам и почте.
+**A Mac browser where every window is a separate profile — with documents, spreadsheets, notes and mail next to it.**
 
-## [Скачать Kaban 1.2 для Apple Silicon](https://github.com/AffPapa/Kaban/releases/download/v1.2.0/Kaban-1.2-arm64.dmg)
+[**Website**](https://browser.free/en) · [**Download**](https://github.com/AffPapa/Kaban/releases/latest) · [**Help**](https://browser.free/en/kaban/help) · [**Privacy**](https://browser.free/en/privacy)
 
-Для Mac с чипом Apple и macOS 14.4 или новее. [Для Mac с Intel доступен Kaban 1.1](https://github.com/AffPapa/Kaban/releases/download/v1.1.0/Kaban-1.1-universal.dmg). Перед обновлением сделайте копию базы и отдельно экспортируйте важные документы и заметки. Закройте Kaban, откройте образ диска и перетащите приложение в «Программы». При обновлении версии с GitHub подтвердите замену.
+[![Latest release](https://img.shields.io/github/v/release/AffPapa/Kaban?label=release&color=d92b2b)](https://github.com/AffPapa/Kaban/releases/latest)
+[![macOS 14.4+](https://img.shields.io/badge/macOS-14.4%2B-1f2937?logo=apple&logoColor=white)](#install)
+[![Apple silicon](https://img.shields.io/badge/Apple%20silicon-arm64-1f2937)](#install)
+[![License: MIT](https://img.shields.io/github/license/AffPapa/Kaban?color=1f2937)](LICENSE)
 
-**Новое в 1.2** — поиск по теме и отправителю писем, текстам и таблицам через ⌘K. Документы можно вернуть из корзины в течение 30 дней, прежнюю версию открыть отдельной копией, а из копии базы добавить один профиль. В пульте видны спящие вкладки.
+English · [Русский](README.ru.md)
 
-![Редактор таблиц с формулами в Kaban для Mac](docs/images/sheet-ru.png)
+</div>
 
-## Первые пять минут
+<p align="center">
+  <img src="docs/assets/01-main-en.jpg" width="900" alt="Kaban browser window: a profile badge in the address bar and three tabs">
+</p>
 
-1. Создайте профиль «Проект А» и откройте сайт.
-2. В пульте нажмите **⌘N**, назовите второй профиль «Проект Б» и нажмите **⌘↩**. Откройте тот же сайт. У второго профиля своя сессия.
-3. Нажмите **⌘K** и начните вводить название профиля, вкладки или команды. Так можно открыть и раздел, скрытый в боковом меню.
+Kaban is built on WebKit, the engine of Safari. Each profile opens in its own window and keeps its own cookies, sign-ins, history, proxy and passwords, so you can use several accounts of the same website side by side. Kaban Hub is one window for all profiles and for your working files. Everything is stored on your Mac.
 
-## Что есть в пульте
+## What it does
 
-| Задача | Где начать |
-| --- | --- |
-| Разобрать десятки профилей по проектам | В «Профилях» назначьте группы и теги, настройте столбцы и сохраните нужный отбор. |
-| Продолжить работу с прошлого места | На «Главной» закрепите важные профили, выведите напоминания и последние документы. |
-| Настроить подключение | В «Прокси» добавьте и проверьте подключение, затем назначьте его профилю. |
-| Вести записи и расчёты | В «Документах» создайте текст или таблицу. Короткие записи доступны и в боковой панели окна. |
-| Читать сообщения | В «Почте» подключите ящик IMAP для чтения. Telegram можно открыть в боковой панели. |
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/03-profiles-en.jpg" alt="Kaban Hub: the table of profiles with groups, tags and stages">
+      <p><b>Profiles.</b> Separate cookies, history, bookmarks and passwords for each profile. Groups, tags, stages, filters and saved lists keep dozens of profiles in order.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/04-proxies-en.jpg" alt="Proxy list with address, country, time zone and delay for each proxy">
+      <p><b>A proxy per profile.</b> HTTP, HTTPS and SOCKS5. Paste a list and Kaban checks address, country and delay. If the proxy is down, the profile does not connect directly unless you allow it.</p>
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <img src="docs/assets/02-home-en.jpg" alt="Home in Kaban Hub: the profiles table with blocks for documents, tables, notes and email">
+      <p><b>Home.</b> Profiles, recent documents, tables, notes and new mail on one page. You choose the blocks and their order.</p>
+    </td>
+    <td valign="top">
+      <img src="docs/assets/05-documents-en.jpg" alt="Documents section with previews of text documents">
+      <p><b>Documents.</b> Write your own texts, open and save Word files, view PDF. Deleted documents stay in Trash for 30 days; an earlier version opens as a copy.</p>
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <img src="docs/assets/06-sheet-en.jpg" alt="Spreadsheet editor with formulas">
+      <p><b>Spreadsheets.</b> Tables with formulas. Opens CSV and Excel files, filters rows, saves back to Excel.</p>
+    </td>
+    <td valign="top">
+      <img src="docs/assets/07-mail-en.jpg" alt="Email section: a message with a sign-in code and a Copy button">
+      <p><b>Mail with codes.</b> Read Gmail, Yandex and other IMAP mailboxes, each through its profile's proxy. Copy a confirmation code in one click. Read-only: nothing changes in the mailbox.</p>
+    </td>
+  </tr>
+</table>
 
-## Сборка из исходников
+Also inside:
 
-[Скачать исходники ZIP](https://github.com/AffPapa/Kaban/archive/refs/heads/main.zip) · [Выпуски](https://github.com/AffPapa/Kaban/releases)
+- **Notes** — shared and per profile, kept as plain Markdown files.
+- **Temporary Mail** — an address for sign-ups in one click (optional, see [Privacy](#privacy)).
+- **Quick Search (⌘K)** — finds a profile, tab, bookmark, note, document, saved message or command.
+- **Backup** — the Kaban database (profiles, groups, bookmarks, history, settings) in one file, by button or on a schedule; a password protects the copy, and a single profile can be restored from it. Documents, notes and mail are not part of the backup: export them separately.
+- **Kaban Lock** — hides every window until Touch ID or your Mac password. It is a curtain, not disk encryption.
 
-При сборке из этого репозитория Kaban использует отдельный контейнер macOS `com.github.affpapa.kaban`.
+The full list is in the [user guide](https://browser.free/en/kaban/help).
 
-Понадобятся Mac с чипом Apple и Xcode 26 или новее и установленный XcodeGen. Минимальная версия системы для самого приложения — **macOS 14.4**.
+## Install
 
-В корне репозитория выполните
+1. Download `Kaban-1.2.1-arm64.dmg` from the [latest release](https://github.com/AffPapa/Kaban/releases/latest).
+2. Open the disk image and drag **Kaban** into **Applications**.
+3. Start Kaban, create a profile and open a website. Press **⌘N** in Kaban Hub for a second profile: it has its own session.
+
+**Requirements:** a Mac with Apple silicon and macOS 14.4 or later. The build is signed with a Developer ID certificate and notarized by Apple.
+
+Updating? Quit Kaban, back up the database and export important documents and notes first, then replace the app in Applications.
+
+## Privacy
+
+- Profiles, documents, spreadsheets and notes are stored on your Mac. Passwords for websites, proxies and mailboxes are kept in the macOS Keychain.
+- No telemetry, no analytics, no ads.
+- Each profile can have its own proxy. A mailbox connects through the proxy of its profile.
+- Websites and services you connect receive network requests, as in any browser. Search suggestions go to the search engine you chose; a proxy check uses external services to find the network address.
+- One exception to "everything on your Mac" is the optional **Temporary Mail**: its addresses and incoming messages are stored on the service's server, and its requests go directly, not through profile proxies. Until you open that section, Kaban does not contact the service.
+- Separate profiles do not guarantee anonymity.
+
+Details: [Privacy Policy](https://browser.free/en/privacy).
+
+## Build from source
+
+You need a Mac with Apple silicon, Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
 ```sh
+git clone https://github.com/AffPapa/Kaban.git
+cd Kaban
 xcodegen generate
 open Kaban.xcodeproj
 ```
 
-Проект настроен на локальную подпись. Для сборки на своём Mac достаточно Xcode и XcodeGen.
+In Xcode choose the **Kaban** scheme and **My Mac**, then press **⌘R**. The project is set up for local signing; if Xcode asks for a team, pick yours in **Signing & Capabilities**. A build from this repository uses its own macOS container, `com.github.affpapa.kaban`, so it does not touch the data of an installed copy.
 
-В Xcode выберите схему **Kaban** и **My Mac**. Если Xcode запрашивает команду для подписи, выберите свою в **Signing & Capabilities**. Нажмите **⌘B** для сборки или **⌘R** для запуска.
+## Questions and bugs
 
-Настройки проекта хранятся в [project.yml](project.yml). После изменения состава файлов или настроек повторите генерацию. Для знакомства со сборкой используйте отдельные тестовые профили.
+- Something does not work or is unclear — [open an issue](https://github.com/AffPapa/Kaban/issues).
+- How-to answers — the [user guide](https://browser.free/en/kaban/help) ([in the repository](docs/help.en.md)).
+- Security reports — see [SECURITY.md](SECURITY.md). Changes to the code — [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Где хранятся данные
-
-- Профили, документы, таблицы и заметки хранятся на Mac. Пароли сайтов, прокси и почты хранятся в Связке ключей macOS.
-- Сайты и подключённые сервисы получают сетевые запросы. Подсказки поиска обращаются к выбранному поисковику. Проверка прокси использует внешние службы определения сетевого адреса.
-- «Временная почта» — отдельная сетевая служба. При открытии раздела Kaban обращается к ней напрямую, вне прокси профиля. Временные адреса и входящие письма хранятся на сервере службы.
-- Замок Kaban скрывает окна до подтверждения личности. Для защиты файлов на диске используйте средства macOS.
-
-## Вопросы и ответы
-
-### Можно работать без прокси?
-
-Да. Для обычного профиля доступно прямое подключение. Для ящика IMAP без прокси прямое подключение нужно разрешить отдельно.
-
-### Что разделяют профили?
-
-У каждого профиля своё хранилище сайтов. Устройство и операционная система общие. Документы и общие заметки доступны из пульта. Разные профили не гарантируют анонимность.
-
-### Что входит в копию базы?
-
-Копия сохраняет данные базы Kaban. Пароли могут входить только в защищённую паролем копию. Куки и хранилища сайтов в неё не входят. Отдельно сохраните важные документы и заметки.
-
-### Какие есть ограничения?
-
-Приложение использует системный WebKit. Локальные сетевые адреса могут открываться напрямую даже при заданном прокси. Уведомления сайта требуют открытой вкладки. Встроенная почта работает только на чтение.
-
-## Навигация по исходникам
-
-[Запуск и меню](Kaban/App/) · [Вкладки и WebKit](Kaban/Core/) · [Пульт](Kaban/UI/ControlCenter/) · [Профили](Kaban/Profiles/) · [Хранилище](Kaban/Storage/) · [Документы](Kaban/Documents/) · [Заметки](Kaban/Notes/) · [Почта](Kaban/Mail/)
-
-## Лицензия
+## License
 
 [MIT](LICENSE)
+
+---
+
+<div align="center">
+
+<img src="docs/assets/logo-256.png" width="48" height="48" alt="">
+
+**[browser.free](https://browser.free/en)** · [Download](https://github.com/AffPapa/Kaban/releases/latest) · [Help](https://browser.free/en/kaban/help) · [Privacy](https://browser.free/en/privacy)
+
+</div>
