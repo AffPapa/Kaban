@@ -292,7 +292,7 @@ extension BrowserWindowController: NSMenuItemValidation {
         switch item.action {
         case #selector(goBackAction(_:)): return selectedTab?.canGoBack ?? false
         case #selector(goForwardAction(_:)): return selectedTab?.canGoForward ?? false
-        case #selector(reopenClosedTab(_:)): return !BrowserApp.shared.windows.closedTabs.isEmpty
+        case #selector(reopenClosedTab(_:)): return BrowserApp.shared.windows.canReopenClosedTab(preferring: self)
         case #selector(togglePinTab(_:)):
             item.title = (selectedTab?.pinned ?? false) ? String(localized: "Открепить вкладку") : String(localized: "Закрепить вкладку"); return selectedTab != nil
         case #selector(toggleMuteTab(_:)):

@@ -1,5 +1,5 @@
-// Два типа в разделе «Документы»: таблицы и документы (тексты, PDF, прочие файлы). Выбор типа и порядок списка.
-// Чистые правила без интерфейса: что куда относится, как сортируется, что запоминается.
+// Два типа документов и два раздела пульта: «Таблицы» и «Документы» (тексты, PDF, прочие файлы). Порядок списка.
+// Чистые правила без интерфейса: что куда относится, в каком разделе показывается, как сортируется, что запоминается.
 import Foundation
 
 /// Тип документа, как его видит человек: таблица или документ.
@@ -23,9 +23,27 @@ enum DocGroup: String, CaseIterable, Sendable {
         case .docs: String(localized: "Документы")
         }
     }
+
+    /// Раздел пульта этого типа (S13): таблицы и документы лежат в одном хранилище, а показываются в разных разделах.
+    var pane: ControlPane { self == .sheets ? .sheets : .documents }
+    var section: ControlSection { self == .sheets ? .sheets : .documents }
+    /// Что создаёт «+» раздела.
+    var kind: DocKind { self == .sheets ? .sheet : .text }
+    var filter: DocFilter { self == .sheets ? .sheets : .docs }
 }
 
-/// Переключатель над списком: «Все / Документы / Таблицы».
+extension ControlPane {
+    /// Тип документов раздела; nil — раздел не про документы.
+    var docGroup: DocGroup? {
+        switch self {
+        case .documents: .docs
+        case .sheets: .sheets
+        default: nil
+        }
+    }
+}
+
+/// Какой тип отдаёт список модели. В пульте тип задаёт раздел («Документы» или «Таблицы»); «Все» — для общих списков.
 enum DocFilter: String, CaseIterable, Identifiable, Sendable {
     case all, docs, sheets
 

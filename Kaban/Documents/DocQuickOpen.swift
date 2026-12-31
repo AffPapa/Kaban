@@ -1,5 +1,5 @@
 // Документы в ⌘K: по названию — из пульта и из окна профиля. Документы общие, как общие заметки; запертый Kaban
-// списка не отдаёт (`DocStore.list` пуст). Выбранный документ открывается в разделе «Документы» пульта.
+// списка не отдаёт (`DocStore.list` пуст). Выбранный документ открывается в разделе своего типа: «Документы» или «Таблицы».
 import AppKit
 
 @MainActor
@@ -19,8 +19,7 @@ enum DocQuickOpen {
     static func run(_ id: String) -> Bool {
         guard id.hasPrefix(commandPrefix) else { return false }
         guard let doc = UUID(uuidString: String(id.dropFirst(commandPrefix.count))), DocStore.shared.card(doc) != nil else { AppFocus.beep(); return true }
-        ControlCenter.show(.documents)
-        DocumentsModel.shared.open(doc)
+        DocumentsModel.shared.reveal(doc)
         return true
     }
 }
@@ -29,7 +28,7 @@ extension DocumentsModel {
     /// ⌘[ при открытом документе — назад к списку, а не в прошлый раздел. false — документ не открыт.
     @discardableResult
     func backToList() -> Bool {
-        guard ControlCenter.model.pane == .documents, opened != nil else { return false }
+        guard openedHere != nil else { return false }
         close()
         return true
     }

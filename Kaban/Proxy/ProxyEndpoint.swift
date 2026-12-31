@@ -164,6 +164,14 @@ enum ProxyParser {
         // user:pass@host:port  или  host:port@user:pass
         if let at = line.lastIndex(of: "@") {
             let left = String(line[..<at]), right = String(line[line.index(after: at)...])
+            // «адрес:порт:логин@почта:пароль»: логин — почта. Первое поле — адрес, второе — порт: дальше логин и пароль.
+            // Иначе «почта» читалась как адрес прокси, а числовой пароль — как порт, и сохранялся неверный прокси.
+            // Имя (не IP) первым полем уступает прежнему виду, только когда после «@» стоит IP: «логин.имя:1234:x@IP:порт».
+            let head = line.split(separator: ":", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
+            if head.count == 4, !head[0].contains("@"), !head[2].isEmpty, let (h, p) = hostPort(head[0] + ":" + head[1]), addressLike(h),
+               isIPv4(h) || !isIPv4(hostPort(right)?.0) {
+                return (h, p, head[2], head[3])
+            }
             // «адрес:порт@логин:пароль» с числовым паролем читается и наоборот («логин» как адрес, пароль как порт).
             // Слева настоящий адрес, справа нет — адрес слева.
             if let (h, p) = hostPort(right), !(addressLike(hostPort(left)?.0) && !addressLike(h)) {

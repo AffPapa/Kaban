@@ -3,8 +3,11 @@ import SwiftUI
 /// Все напоминания (из «Дел» на «Главной»): просроченное, сегодняшнее и ближайшее.
 struct TodayPane: View {
     @ObservedObject var reminders: ProfileReminders
-    /// Вернуться на «Главную».
-    var back: (() -> Void)?
+
+    /// Верх раздела в строке окна: одна кнопка «Главная» — через общий верх (`PaneTop`), своей панели у раздела нет.
+    @MainActor static func top(back: @escaping @MainActor () -> Void = { PultHistory.shared.leaveReminders() }) -> PaneTop {
+        PaneTop(items: [.button(String(localized: "Главная"), symbol: "chevron.left", help: String(localized: "Вернуться на «Главную»"), action: back)])
+    }
 
     var body: some View {
         let t = reminders.today
@@ -26,12 +29,6 @@ struct TodayPane: View {
                     section("Позже", t.later, late: false)
                 }
                 .listStyle(.inset)
-            }
-        }
-        .navigationTitle(Text("Напоминания"))
-        .toolbar {
-            if let back {
-                ToolbarItem(placement: .navigation) { Button(action: back) { Label("Главная", systemImage: "chevron.left") }.help("Вернуться на «Главную»") }
             }
         }
     }

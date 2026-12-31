@@ -63,6 +63,28 @@ final class HistoryStore {
         }
     }
 
+    /// Вернуть удалённые строки как были («Вернуть» после удаления из истории). Адрес за это время открыли снова —
+    /// строка уже есть: прежний счёт посещений прибавляется к ней, время остаётся более поздним.
+    func restore(_ profileID: UUID, _ entries: [HistoryEntry]) {
+        let merge = """
+            ON CONFLICT(profile_id,url) DO UPDATE SET visit_count=visit_count+excluded.visit_count,
+              last_visit=MAX(last_visit,excluded.last_visit), title=CASE WHEN title<>'' THEN title ELSE excluded.title END
+            """
+        try? db.transaction {
+            for e in entries {
+                // Номер строки мог достаться новой записи — тогда строка возвращается под новым номером.
+                let free = ((try db.scalar("SELECT COUNT(*) FROM history WHERE id=?", [e.id]).int) ?? 0) == 0
+                if free {
+                    try db.run("INSERT INTO history(id,profile_id,url,host,title,visit_count,last_visit) VALUES(?,?,?,?,?,?,?) " + merge,
+                               [e.id, profileID, e.url, e.host, e.title, e.visitCount, e.lastVisit])
+                } else {
+                    try db.run("INSERT INTO history(profile_id,url,host,title,visit_count,last_visit) VALUES(?,?,?,?,?,?) " + merge,
+                               [profileID, e.url, e.host, e.title, e.visitCount, e.lastVisit])
+                }
+            }
+        }
+    }
+
     /// Очистить историю за период (nil — всё). false — база удаление не приняла, записи остались.
     @discardableResult
     func clear(_ profileID: UUID, since: Date?) -> Bool {

@@ -56,11 +56,13 @@ enum BackupRestore {
     /// — замок Kaban и срок бездействия; Touch ID перед показом паролей; «Скрывать логины»;
     /// — что уведомления сайтов показывают на экране блокировки (текст сообщения, имя профиля);
     /// — режим отладки (открывает страницы профилей инспектору Safari);
-    /// — расписание копий базы и его счёт (сами копии и пароль расписания тоже остаются на этом Mac).
+    /// — расписание копий базы и его счёт, отметка последней неполной копии (сами копии и пароль расписания тоже
+    ///   остаются на этом Mac).
     /// — рабочие чаты: их вход лежит в хранилищах этого Mac, а чужой путь в сеть показал бы не тот адрес.
     static let keptSettings = ["lock.enabled", "lock.idleMinutes", "passwordsTouchID", "hideLogins",
                                "siteNotificationText", "siteNotificationProfile", "developerMode",
-                               "backup.schedule", "backup.keep", "backup.lastAt", "backup.lastFailed", "workChats"]
+                               "backup.schedule", "backup.keep", "backup.lastAt", "backup.lastFailed",
+                               "backup.externalPartialAt", "workChats"]
     /// Производные сведения о куки профилей (`CookieStats.key`, `LoginTerms.key`): из копии не берутся — куки нынешние.
     static let derivedCookieKeys = ["cookies.stats", "login.terms"]
     /// То же для настроек с номером в ключе: «сайт мимо прокси» из копии показал бы сайту настоящий адрес без вопроса.

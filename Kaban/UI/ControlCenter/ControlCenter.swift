@@ -17,8 +17,10 @@ enum ControlPane: String, CaseIterable, Identifiable {
     case workChats
     /// «Настройки»: те же страницы, что во вкладке окна профиля (`SettingsPageView`); строка прижата к низу левого меню.
     case settings
-    /// «Документы»: таблицы, тексты и файлы внутри Kaban (`DocumentsPane`).
+    /// «Документы»: тексты и файлы внутри Kaban (`DocumentsPane`). Имя прежнее: запомненный раздел «documents» работает.
     case documents
+    /// «Таблицы»: тот же `DocumentsPane` и то же хранилище, показаны только таблицы (S13).
+    case sheets
     /// «Заметки»: общие заметки двумя колонками (`NotesPane`); те же файлы, что в колонке заметок окна профиля.
     case notes
     /// «Почта»: ящики и письма только на чтение (`MailPane`); общие типы — `Kaban/Mail/MailTypes.swift`.
@@ -43,6 +45,7 @@ enum ControlPane: String, CaseIterable, Identifiable {
         case .workChats: "Telegram"
         case .settings: String(localized: "Настройки")
         case .documents: String(localized: "Документы")
+        case .sheets: String(localized: "Таблицы")
         case .notes: String(localized: "Заметки")
         case .mail: String(localized: "Почта")
         case .tempMail: String(localized: "Временная почта")
@@ -65,6 +68,7 @@ enum ControlPane: String, CaseIterable, Identifiable {
         case .workChats: "paperplane"   // UK1: два пузыря — значок кнопки «Панель сайтов» (`PultSideWords.symbol`); у раздела свой
         case .settings: SettingsTabInfo.symbol
         case .documents: "doc.text"
+        case .sheets: "tablecells"
         case .notes: "note.text"
         case .mail: "envelope"
         case .tempMail: "hourglass"
@@ -84,6 +88,7 @@ enum ControlSection: Hashable {
     case history(profile: ProfileRef? = nil)
     case downloads
     case documents
+    case sheets
     case notes
     case mail
     case tempMail
@@ -355,6 +360,7 @@ enum ControlCenter {
             model.go(.library)
         case .downloads: model.go(.downloads)
         case .documents: model.go(.documents)
+        case .sheets: model.go(.sheets)
         case .notes: model.go(.notes)
         case .mail: model.go(.mail)
         case .tempMail: model.go(.tempMail)
@@ -608,7 +614,7 @@ enum ControlCenterMenus {
             item.state = inProfiles && m.inspectorShown ? .on : .off
             return inProfiles
         case #selector(ControlCenterWindow.goBackAction(_:)):
-            return PultHistory.shared.canGoBack || (ControlCenter.model.pane == .documents && DocumentsModel.shared.opened != nil)
+            return PultHistory.shared.canGoBack || DocumentsModel.shared.openedHere != nil
         case #selector(ControlCenterWindow.goForwardAction(_:)): return PultHistory.shared.canGoForward
         case #selector(ControlCenterWindow.kabanNewProfile(_:)):
             return true
@@ -726,7 +732,8 @@ enum ControlCenterMenus {
     }
 
     private static func searchField(in view: NSView?) -> NSSearchField? {
-        guard let view else { return nil }
+        // Спрятанное (страница «Главной» под другим разделом) не в счёт: курсор ушёл бы в невидимое поле.
+        guard let view, !view.isHidden else { return nil }
         if let f = view as? NSSearchField { return f }
         for v in view.subviews { if let f = searchField(in: v) { return f } }
         return nil

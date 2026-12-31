@@ -76,7 +76,7 @@ enum ProxyColumns {
             piece.press = { ProfilesWindow.show(select: p.id) }
             return PieceFill(lines: [[piece]])
         }
-        return PieceFill(lines: [[piece]], menu: { NSHostingMenu(rootView: ProxyUsersMenu(profiles: list)) })
+        return PieceFill(lines: [[piece]], menu: { HostedMenu.make(ProxyUsersMenu(profiles: list)) })
     }
 
     private static func statusHelp(_ p: ProxyRecord) -> String {

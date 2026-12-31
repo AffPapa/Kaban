@@ -36,6 +36,13 @@ enum ProfileCloseGuard {
         check(ids.filter(wanted.contains)) { finish($0) }
     }
 
+    /// Действие, которое закроет окна этих профилей (архив): сначала тот же вопрос про набранный текст.
+    /// Страниц с текстом нет — `done` зовётся сразу, в том же обороте. Отказ человека — `done` не зовётся.
+    static func ask(_ ids: [UUID], then done: @escaping @MainActor () -> Void) {
+        guard asking.isDisjoint(with: ids) else { return }   // эти профили уже спрашивают — второе нажатие ничего не добавляет
+        check(ids) { _ in done() }
+    }
+
     /// «Закрыть все окна профилей» из меню, ⌘K и раздела «Открытые»: тот же вопрос про набранный текст.
     static func closeAll() {
         guard asking.isEmpty else { return }

@@ -280,6 +280,13 @@ final class WindowManager {
         privateClosedTabs.removeAll(where: goes)
     }
 
+    /// Есть ли что вернуть по ⇧⌘T — тот же список и те же пропуски, что у `reopenClosedTab`: частное окно смотрит
+    /// только свои вкладки, обычное — общий список без вкладок профилей, ушедших в архив.
+    func canReopenClosedTab(preferring wc: BrowserWindowController?) -> Bool {
+        if let wc, wc.ref.isPrivate { return privateClosedTabs.contains { $0.ref == wc.ref && $0.stamp == nil } }
+        return closedTabs.contains { c in c.ref.profileID.map { BrowserApp.shared.workingProfile($0) != nil } ?? true }
+    }
+
     func reopenClosedTab(preferring wc: BrowserWindowController?) {
         // Частное окно возвращает свои вкладки из своего списка (он живёт, пока открыто окно) — общий список их не знает.
         if let wc, wc.ref.isPrivate {

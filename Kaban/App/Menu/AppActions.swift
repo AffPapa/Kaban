@@ -63,6 +63,7 @@ final class AppActions: NSObject, NSMenuItemValidation {
         if let wc = BrowserApp.shared.windows.keyBrowser { wc.showDownloads(sender) } else { ControlCenter.show(.downloads) }
     }
     @objc func showDocuments(_ sender: Any?) { ControlCenter.show(.documents) }
+    @objc func showSheets(_ sender: Any?) { ControlCenter.show(.sheets) }
     @objc func showNotes(_ sender: Any?) { ControlCenter.show(.notes) }
     @objc func showMail(_ sender: Any?) { ControlCenter.show(.mail) }
     @objc func showTempMail(_ sender: Any?) { ControlCenter.show(.tempMail) }

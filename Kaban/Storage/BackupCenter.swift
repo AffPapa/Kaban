@@ -287,25 +287,33 @@ final class BackupCenter: ObservableObject {
         -> (url: URL, manifest: BackupFile.Manifest, unreadableKeys: [String]) {
         let external = reason == .schedule && destination.isCustom
         if external, key == nil { throw BackupError.keychainUnavailable }
+        let at = now()
+        // Прошлая копия по расписанию вышла неполной (часть паролей не прочиталась). Пока срок расписания с неё
+        // не прошёл, базу заново не снимаем и не шифруем: сначала дёшево смотрим, читаются ли пароли теперь.
+        // Читаются — полная копия сразу; нет — ждём срока. Одинаково для своей папки и папки человека.
+        if reason == .schedule, key != nil, partialIsFresh(at), !(try await BackupMaker.gather(secrets)).names.isEmpty {
+            throw AlreadySavedPartial()
+        }
         let access = external ? try await destination.openScheduled() : nil
         defer { access?.stop() }
-        let at = now()
         let product = try await BackupMaker.make(source: sourceProvider(), secrets: secrets, key: key, reason: reason, now: at)
         let dir = access?.url ?? folder
         // Копия по расписанию без части паролей пишется под своим именем: прежнюю полную она не вытесняет.
         let kind = reason == .schedule && !product.unreadableKeys.isEmpty ? BackupFolder.Kind.partial : BackupFolder.Kind(reason)
-        // В папке человека не удаляем файлы. Как только все пароли доступны, полная
-        // копия пишется сразу. Повторную неполную сохраняем не чаще выбранного срока.
-        if external, !product.unreadableKeys.isEmpty, let raw = database.setting(Key.partialAt),
-           let stamp = Double(raw), !schedule.isDue(last: Date(timeIntervalSince1970: stamp), now: at) {
-            throw AlreadySavedPartial()
-        }
+        // Пароли перестали читаться между проверкой выше и снимком: повторную неполную всё равно не пишем чаще срока.
+        if reason == .schedule, !product.unreadableKeys.isEmpty, partialIsFresh(at) { throw AlreadySavedPartial() }
         let url = try await Task.detached(priority: .utility) {
             try BackupFolder.write(product.data, kind: kind, at: at, in: dir, createDirectory: !external)
         }.value
         if !external { prune(keeping: url) }
         objectWillChange.send()
         return (url, product.manifest, product.unreadableKeys)
+    }
+
+    /// Неполная копия по расписанию уже сделана, и срок расписания с неё ещё не прошёл.
+    private func partialIsFresh(_ at: Date) -> Bool {
+        guard let raw = database.setting(Key.partialAt), let stamp = Double(raw) else { return false }
+        return !schedule.isDue(last: Date(timeIntervalSince1970: stamp), now: at)
     }
 
     /// Из введённого пароля не получился ключ шифра (сбой системного шифрования) — копия не сделана.
@@ -402,7 +410,7 @@ final class BackupCenter: ObservableObject {
         do {
             let made = try await makeInFolder(.schedule, key: try await scheduleKey())
             guard made.unreadableKeys.isEmpty else {
-                if destination.isCustom { database.setSetting(Key.partialAt, String(now().timeIntervalSince1970)) }
+                database.setSetting(Key.partialAt, String(now().timeIntervalSince1970))
                 database.setSetting(Key.lastFailed, "partial")
                 return made.url
             }

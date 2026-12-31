@@ -202,12 +202,28 @@ struct LibraryView: View {
     var query = ""
     @State private var reloadToken = 0
     @State private var historySelection = Set<Int64>()
+    /// Строки истории читаются из базы один раз при показе, а не при каждой перерисовке (выделение строки базу не трогает).
+    @StateObject private var historyList: HistoryList
+
+    /// «Открыть: N» открывает не больше стольких вкладок за раз — пункт меню говорит об этом сам.
+    static let openLimit = 20
+
+    init(ref: ProfileRef, page: Int, query: String = "") {
+        (self.ref, self.page, self.query) = (ref, page, query)
+        _historyList = StateObject(wrappedValue: HistoryList(page == 1 ? ref.profileID : nil, query: query))
+    }
 
     var body: some View {
         Group {
             if page == 0 { bookmarks } else { history }
         }
         .id(reloadToken)
+    }
+
+    /// Пункт «Открыть» у выделенного в истории: сверх предела — «Открыть первые 20 из N», а не молчаливые 20.
+    static func openTitle(_ count: Int) -> String {
+        if count > openLimit { return String(localized: "Открыть первые \(openLimit) из \(count)") }
+        return count > 1 ? String(localized: "Открыть: \(count)") : String(localized: "Открыть")
     }
 
     @MainActor private var bookmarks: some View {
@@ -243,12 +259,10 @@ struct LibraryView: View {
     }
 
     @MainActor private var history: some View {
-        let app = BrowserApp.shared
         guard let pid = ref.profileID else {
             return AnyView(Text("В частном окне история не сохраняется").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity))
         }
-        let items = query.isEmpty ? app.history.recent(pid, limit: 500) : app.history.search(pid, query, limit: 300)
-        let sections = HistorySections.group(items)
+        let items = historyList.items, sections = historyList.sections
         return AnyView(VStack(spacing: 0) {
             List(selection: $historySelection) {
                 ForEach(sections, id: \.title) { sec in
@@ -268,10 +282,11 @@ struct LibraryView: View {
                 }
             }
             .contextMenu(forSelectionType: Int64.self) { ids in
-                Button(ids.count > 1 ? String(localized: "Открыть: \(ids.count)") : String(localized: "Открыть")) { openHistory(items, ids) }
-                Button(ids.count > 1 ? String(localized: "Удалить из истории: \(ids.count)") : String(localized: "Удалить из истории")) { deleteHistory(pid, Array(ids)) }
+                Button(Self.openTitle(ids.count)) { openHistory(items, ids) }
+                Button(ids.count > 1 ? String(localized: "Удалить из истории: \(ids.count)") : String(localized: "Удалить из истории")) { deleteHistory(ids) }
             } primaryAction: { ids in openHistory(items, ids) }
-            .onDeleteCommand { deleteHistory(pid, Array(historySelection)) }
+            .onDeleteCommand { deleteHistory(historySelection) }
+            .onChange(of: query) { _, q in historyList.show(pid, query: q) }
             .overlay {
                 if items.isEmpty {
                     EmptyPane("История пуста", "clock", "Здесь появятся страницы, открытые в этом профиле.", query: query) { OpenProfileButton(profile: pid) }
@@ -281,16 +296,14 @@ struct LibraryView: View {
     }
 
     @MainActor private func openHistory(_ items: [HistoryEntry], _ ids: Set<Int64>) {
-        let urls = items.filter { ids.contains($0.id) }.prefix(20).compactMap { URL(string: $0.url) }
+        let urls = items.filter { ids.contains($0.id) }.prefix(Self.openLimit).compactMap { URL(string: $0.url) }
         guard !urls.isEmpty else { return }
         BrowserApp.shared.windows.open(urls: Array(urls), in: ref)
     }
 
-    @MainActor private func deleteHistory(_ pid: UUID, _ ids: [Int64]) {
-        guard !ids.isEmpty else { return }
-        BrowserApp.shared.history.delete(pid, ids: ids)
+    @MainActor private func deleteHistory(_ ids: Set<Int64>) {
+        guard historyList.delete(ids) > 0 else { return }
         historySelection.subtract(ids)
-        reloadToken += 1
     }
 
     @MainActor private func open(_ s: String) {
@@ -313,6 +326,70 @@ extension HistoryCleanup {
                 if sure { clear(pid, since: nil); done() }
             },
         ])
+    }
+}
+
+/// Строки «Истории» на экране. В базу ходит при показе, при смене запроса (после паузы набора) и после удаления или
+/// его возврата — не при каждой перерисовке: выделение строки раньше перечитывало все 500 строк.
+@MainActor
+final class HistoryList: ObservableObject {
+    @Published private(set) var items: [HistoryEntry] = []
+    @Published private(set) var sections: [HistorySections.Day] = []
+    /// Сколько раз читали базу (для проверок).
+    private(set) var reads = 0
+    /// Пауза набора в поиске: буквы подряд — одно чтение.
+    static var typingPause: TimeInterval = 0.15
+    private var profile: UUID?
+    private var query = ""
+    private var waiting: Task<Void, Never>?
+
+    init(_ profile: UUID?, query: String = "") {
+        (self.profile, self.query) = (profile, query)
+        read()
+    }
+
+    /// Профиль или запрос сменились. Запрос — после паузы набора; пустой (поиск стёрли) и новый профиль — сразу.
+    func show(_ pid: UUID, query q: String) {
+        let other = profile != pid
+        guard other || q != query else { return }
+        (profile, query) = (pid, q)
+        waiting?.cancel()
+        if other || q.isEmpty { read(); return }
+        waiting = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.typingPause))
+            guard !Task.isCancelled else { return }
+            self?.read()
+        }
+    }
+
+    func reload() {
+        waiting?.cancel()
+        read()
+    }
+
+    /// Удалить строки из истории с «Вернуть» (и ⌘Z): строки возвращаются как были. Ответ — сколько удалено.
+    @discardableResult
+    func delete(_ ids: Set<Int64>) -> Int {
+        guard let pid = profile else { return 0 }
+        let gone = items.filter { ids.contains($0.id) }
+        guard !gone.isEmpty else { return 0 }
+        BrowserApp.shared.history.delete(pid, ids: gone.map(\.id))
+        reload()
+        // Строки держат адреса и заголовки страниц — возврат забывается, как всё скрытое, и вместе с профилем.
+        UndoCenter.offer(gone.count == 1 ? String(localized: "Удалено из истории") : String(localized: "Удалено из истории: \(gone.count)"),
+                         actionName: String(localized: "удаление из истории"), holdsSecret: true, profiles: [pid]) { [weak self] in
+            BrowserApp.shared.history.restore(pid, gone)
+            self?.reload()
+        }
+        return gone.count
+    }
+
+    private func read() {
+        guard let pid = profile else { return }
+        let h = BrowserApp.shared.history
+        items = query.isEmpty ? h.recent(pid, limit: 500) : h.search(pid, query, limit: 300)
+        sections = HistorySections.group(items)
+        reads += 1
     }
 }
 

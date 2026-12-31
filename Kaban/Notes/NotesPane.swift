@@ -169,8 +169,7 @@ final class NotesPult: ObservableObject {
                 NotesActions.offerRestore(removed, in: w, until: UndoCenter.now().addingTimeInterval(120), String(localized: "Заметка стала документом"))
             } else if wasOpen { state.show(id) }   // заметка не удалилась — документ всё равно есть, заметка остаётся
             settle()
-            ControlCenter.show(.documents)
-            DocumentsModel.shared.open(doc)
+            DocumentsModel.shared.reveal(doc)
         }
     }
 

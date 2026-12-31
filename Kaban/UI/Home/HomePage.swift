@@ -104,21 +104,17 @@ enum HomeFiles {
     static func count(_ group: DocGroup, store: DocStore = .shared) -> Int { store.list().count { DocGroup.of($0) == group } }
 
     static func open(_ id: UUID) {
-        guard DocStore.shared.card(id) != nil else { AppFocus.beep(); return }
-        ControlCenter.show(.documents)
-        DocumentsModel.shared.open(id)
+        DocumentsModel.shared.reveal(id)
     }
 
     static func create(_ kind: DocKind) {
-        ControlCenter.show(.documents)
-        DocumentsModel.shared.create(kind)
+        DocumentsModel.shared.createShown(kind)
     }
 
-    /// «Открыть» у блока: раздел «Документы» с нужным типом.
+    /// «Открыть» у блока: раздел своего типа — «Документы» или «Таблицы», списком.
     static func show(_ group: DocGroup) {
-        ControlCenter.show(.documents)
+        ControlCenter.show(group.section)
         DocumentsModel.shared.backToList()
-        DocumentsModel.shared.filter = group == .sheets ? .sheets : .docs
     }
 }
 
@@ -248,7 +244,8 @@ struct HomeCreateMenu: View {
     static func pane(of a: HomeAction) -> ControlPane? {
         switch a {
         case .profile: nil
-        case .text, .sheet: .documents
+        case .text: .documents
+        case .sheet: .sheets
         case .note: .notes
         case .proxy: .proxies
         case .mailbox: .mail
@@ -443,5 +440,34 @@ struct HomeLockedView: View {
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Перемены данных для «Главной» (H11): напоминания, «Входящие», документы, почта, заметки. Пока страница спрятана
+/// (человек в другом разделе пульта), перемены не доходят до неё, а копятся отметкой «устарело» — как у закрытого
+/// пульта (`PultRefresh`); при возврате — одна перерисовка.
+@MainActor
+final class HomeFeed: ObservableObject {
+    static let shared = HomeFeed()
+    /// Страница на экране. Прячет и показывает её `HomeStage`.
+    var shown = true {
+        didSet {
+            guard shown, !oldValue, stale else { return }
+            stale = false
+            objectWillChange.send()
+        }
+    }
+    /// Данные менялись, пока страница была спрятана.
+    private(set) var stale = false
+    private var watch: [AnyCancellable] = []
+
+    private init() {
+        let all = [ProfileReminders.shared.objectWillChange, InboxModel.shared.objectWillChange, DocStore.shared.objectWillChange,
+                   HomeMail.shared.objectWillChange, NoteStore.shared.objectWillChange]
+        watch = all.map { $0.sink { [weak self] _ in self?.changed() } }
+    }
+
+    private func changed() {
+        if shown { objectWillChange.send() } else { stale = true }
     }
 }

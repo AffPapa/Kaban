@@ -129,15 +129,20 @@ enum ProxyOrphans {
     }
 
     /// «Показать»: в таблице «Все профили» остаются только профили без прокси (фильтр «Нет прокси — ждут назначения»).
-    /// Есть ещё и окна, не открытые при запуске, — они под этот фильтр не подходят, поэтому их выделяем, как раньше.
+    /// Есть ещё и окна, не открытые при запуске, — они под этот фильтр не подходят: тогда таблица показывается без
+    /// поиска и фильтра, эти профили выделены, и таблица прокручена к первому из них.
     static func show(noProxy: [UUID], held: [UUID]) {
         let model = ProfilesWindow.model
-        guard !noProxy.isEmpty, held.isEmpty else { model.selection = Set(held + noProxy); return }
+        let onlyLost = !noProxy.isEmpty && held.isEmpty
         HomeTable.giveWay()
         model.leaveList()
         model.section = .all
         model.query = ""
-        model.quickFilter = ProfileQuickFilter(proxy: .lost)
+        model.quickFilter = onlyLost ? ProfileQuickFilter(proxy: .lost) : ProfileQuickFilter()
         ControlCenter.model.pane = .profiles
+        guard !onlyLost else { return }
+        let wanted = Set(held + noProxy)
+        model.selection = wanted
+        if let first = model.rows.first(where: { wanted.contains($0.id) }) { model.scrollTo = PultPlace.Scroll(row: first.id) }
     }
 }

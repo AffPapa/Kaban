@@ -189,9 +189,13 @@ struct HomeHeader: View {
     let tick: Int
     /// Таблица сейчас отобрана этой же полосой.
     let attentionOn: Bool
-    @ObservedObject private var reminders = ProfileReminders.shared
-    @ObservedObject private var inbox = InboxModel.shared
+    @ObservedObject private var feed = HomeFeed.shared
     @ObservedObject private var cursor = HomeCursor.shared
+    /// Столбцов в плитках этой полосы — по её собственной ширине. Общее число (`HomeCursor.stripColumns`) нужно
+    /// стрелкам; раскладка от него не зависит, иначе две полосы разной ширины спорили бы за него без конца.
+    @State private var columns: Int?
+    private var reminders: ProfileReminders { .shared }
+    private var inbox: InboxModel { .shared }
 
     private struct Facts {
         var data: HomeData, layout: HomeLayout, strip: HomeStrip
@@ -201,7 +205,7 @@ struct HomeHeader: View {
 
     private var facts: Facts {
         let d = HomeData.current(), layout = HomeLayout.current
-        var f = Facts(data: d, layout: layout, strip: HomeStrip(d, layout: layout, columns: cursor.stripColumns, tall: cursor.tall))
+        var f = Facts(data: d, layout: layout, strip: HomeStrip(d, layout: layout, columns: columns ?? cursor.stripColumns, tall: cursor.tall))
         if layout.shows(.tasks, table: true) {
             let t = reminders.today
             f.attention = ProfileHealthBook.shared.attentionCount
@@ -223,6 +227,12 @@ struct HomeHeader: View {
             let f = facts
             if !Self.listShown(cursor.opened, due: f.due.count, idle7: f.idle7, news: f.news.count) { BackupReminderLine() }
         }
+    }
+
+    private func fit(_ width: CGFloat) {
+        let n = HomeStrip.columns(width)
+        if columns != n { columns = n }
+        cursor.fit(width: width)
     }
 
     /// Нарисован ли раскрытый список (те же условия, что в `opened`): раскрытый блок мог опустеть.
@@ -252,7 +262,10 @@ struct HomeHeader: View {
                 }
                 .padding(.horizontal, HomeStrip.side).padding(.top, 6).padding(.bottom, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cursor.fit(width: $0) }
+                // Ширина — целыми точками: на перерисовке она «дрожит» в последнем знаке (945.0000000000002), и мерка
+                // срабатывала заново. Две полосы разной ширины (второй вид пульта) тогда по очереди переписывали общее
+                // число столбцов, перерисовывая друг друга, пока AppKit не бросал исключение о проходах ограничений.
+                .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { fit($0) }
                 Divider()
             }
         }

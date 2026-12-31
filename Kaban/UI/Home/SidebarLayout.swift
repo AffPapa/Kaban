@@ -31,6 +31,9 @@ struct SidebarLayout: Codable, Equatable {
     var mono = false
     var noCounts = false
     var rules = false
+    /// Запись сделана, когда «Таблицы» уже были своей строкой (S13). В прежней записи поля нет: таблицы жили
+    /// в «Документах», и скрытые «Документы» значат скрытые «Таблицы».
+    var sheetsRow = true
     static let key = "controlCenter.sidebar"
 
     init(hidden: [String] = []) { self.hidden = hidden }
@@ -55,6 +58,8 @@ struct SidebarLayout: Codable, Equatable {
         noCounts = (try? c.decode(Bool.self, forKey: .noCounts)) ?? false
         rules = (try? c.decode(Bool.self, forKey: .rules)) ?? false
         if old, blocks.isEmpty { blocks = Self.oldBlocks }
+        let docs = ControlPane.documents.rawValue, sheets = ControlPane.sheets.rawValue
+        if !c.contains(.sheetsRow), hidden.contains(docs), !hidden.contains(sheets) { hidden.append(sheets) }
     }
     /// Обычный порядок разделов до 1.1.
     static let oldBlocks = ["profiles", "groups", "lists", "stages", "tags", "data", "tools"]
@@ -172,6 +177,7 @@ struct SidebarLayout: Codable, Equatable {
                 case .passwords: .yellow
                 case .library: .orange
                 case .documents: .purple
+                case .sheets: .green   // как значок таблицы в списке и на «Главной»
                 case .notes: Color(red: 0.96, green: 0.66, blue: 0.13)   // жёлто-оранжевый, как у «Заметок» в Kaban Desk
                 case .tempMail: .indigo
                 case .robot: .pink
@@ -195,8 +201,8 @@ struct SidebarLayout: Codable, Equatable {
 
     /// «Сеть»: с чем профили выходят в сеть и что из неё приносят.
     static let data: [ControlPane] = [.proxies, .library, .cookies]
-    /// «Тексты»: документы (и таблицы — они в «Документах») и заметки.
-    static let desk: [ControlPane] = [.documents, .notes]
+    /// «Тексты»: документы, таблицы (свой раздел с S13) и заметки.
+    static let desk: [ControlPane] = [.documents, .sheets, .notes]
     /// «Связь».
     static let comm: [ControlPane] = [.mail, .tempMail]
     /// «Инструменты». Новый инструмент — строкой сюда: появится и в меню, и в «Настроить меню…».
@@ -418,7 +424,7 @@ struct SidebarLayout: Codable, Equatable {
             case .tasks: break
             case .desk: l.rules = true   // цветные значки и тонкие черты вместо заголовков
             case .minimum:
-                let keep: [Item] = [.pane(.today), .all, .pane(.proxies), .pane(.library), .pane(.documents), .pane(.mail)]
+                let keep: [Item] = [.pane(.today), .all, .pane(.proxies), .pane(.library), .pane(.documents), .pane(.sheets), .pane(.mail)]
                 l.hidden = (SidebarLayout.allRows + [.groups, .lists, .stages, .tags]).filter { !keep.contains($0) && SidebarLayout.canHide($0) }.map(\.id)
                 l.rules = true
                 l.mono = true
@@ -646,9 +652,7 @@ extension SidebarLayout.Pin {
             guard BrowserApp.shared.profiles.profiles.contains(where: { $0.id == ref && $0.state == .active }) else { AppFocus.beep(); return }
             _ = WorkSet.openAndTile([ref])
         case .doc:
-            guard DocStore.shared.card(ref) != nil else { AppFocus.beep(); return }
-            ControlCenter.show(.documents)
-            DocumentsModel.shared.open(ref)
+            DocumentsModel.shared.reveal(ref)
         }
     }
 }

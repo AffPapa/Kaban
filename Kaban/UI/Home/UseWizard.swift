@@ -31,7 +31,7 @@ enum UseWizard {
             case .browser: String(localized: "Профили, вкладки, закладки, куки и загрузки. Всегда на месте.")
             case .proxies: String(localized: "Свой адрес в сети для каждого профиля.")
             case .documents: String(localized: "Тексты и файлы с этого Mac.")
-            case .sheets: String(localized: "Свои таблицы — в разделе «Документы», включаются вместе с ним.")
+            case .sheets: String(localized: "Свои таблицы и файлы Excel и CSV — отдельным разделом.")
             case .notes: String(localized: "Быстрые записи со списками и заголовками.")
             case .mail: String(localized: "Свои почтовые ящики в одном месте.")
             case .tempMail: String(localized: "Одноразовые адреса для регистраций.")
@@ -49,12 +49,13 @@ enum UseWizard {
             }
         }
 
-        /// Строки левого меню этой части. «Таблицы» живут в «Документах»: строка видна, пока отмечено хоть одно из двух.
+        /// Строки левого меню этой части. У «Таблиц» своя строка (S13).
         var panes: [ControlPane] {
             switch self {
             case .browser: []
             case .proxies: [.proxies]
-            case .documents, .sheets: [.documents]
+            case .documents: [.documents]
+            case .sheets: [.sheets]
             case .notes: [.notes]
             case .mail: [.mail]
             case .tempMail: [.tempMail]
@@ -137,14 +138,11 @@ enum UseWizard {
         return (s, h)
     }
 
-    /// Галочка поставлена или снята. «Таблицы» живут в разделе «Документы» (U9): без «Документов» их нет,
-    /// а «Таблицы» включают и «Документы».
+    /// Галочка поставлена или снята. «Таблицы» и «Документы» — разные разделы (S13): галочки друг от друга не зависят.
     static func toggled(_ p: Part, _ on: Bool, in set: Set<Part>) -> Set<Part> {
         guard !p.isFixed else { return set }
         var out = set
         if on { out.insert(p) } else { out.remove(p) }
-        if p == .documents, !on { out.remove(.sheets) }
-        if p == .sheets, on { out.insert(.documents) }
         return out
     }
 

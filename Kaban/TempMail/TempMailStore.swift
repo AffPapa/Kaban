@@ -45,6 +45,9 @@ struct TempAddress: Codable, Identifiable, Equatable, Sendable {
     var lastMessageAt: Date?
     /// День, до которого оплачен домен адреса (каким его в последний раз назвал сервер). nil — срок неизвестен.
     var domainUntil: Date?
+    /// Адрес попросили удалить, а запрос на сервер ещё не ушёл (идёт время отмены). Kaban закрыли в эти секунды —
+    /// отметка остаётся в файле, и удаление доводится при следующем запуске, а не забывается.
+    var deleteAsked: Date?
 
     /// Домен адреса — всё после «@».
     var domainName: String { address.split(separator: "@").last.map { $0.lowercased() } ?? "" }

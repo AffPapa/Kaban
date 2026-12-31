@@ -300,6 +300,10 @@ final class ProfileGridController: NSObject, PieceTableOwner, NSMenuDelegate {
         let rv = (tableView.makeView(withIdentifier: Self.rowID, owner: nil) as? ProfileGridRowView) ?? {
             let v = ProfileGridRowView()
             v.identifier = Self.rowID
+            // Ячейки рисуют себя сами (`ProfileGridCell.draw`): пусть рисуют в слой строки. Иначе у каждой ячейки свой слой —
+            // около 270 слоёв на экран таблицы, и их заведение на входе в раздел стоит дороже самого рисования (съёмка D10).
+            v.wantsLayer = true
+            v.canDrawSubviewsIntoLayer = true
             return v
         }()
         rv.state = row < rows.count ? state(row) : nil
@@ -755,7 +759,7 @@ final class ProfileGridController: NSObject, PieceTableOwner, NSMenuDelegate {
         menuWatch = nil
         let ids = ids(around: row)
         guard !ProfileGridRowMenu.entries(ids, model).isEmpty else { return nil }
-        let menu = NSHostingMenu(rootView: ProfileGridRowMenu(ids: ids, model: model))
+        let menu = HostedMenu.make(ProfileGridRowMenu(ids: ids, model: model))
         table.menu = menu
         menuWatch = NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification, object: menu).sink { [weak self, weak menu] _ in
             // Не сразу: выбранный пункт срабатывает уже после закрытия меню.
@@ -900,6 +904,15 @@ struct ProfileGridHost: NSViewRepresentable {
     final class Container: NSView {
         var grid: ProfileGridController?
         weak var owner: Owner?
+        /// Модель менялась, пока таблицу не было видно (спрятанная «Главная», H11): сверка — одна, при показе.
+        var stale = false
+
+        override func viewDidUnhide() {
+            super.viewDidUnhide()
+            guard stale, !isHiddenOrHasHiddenAncestor else { return }
+            stale = false
+            grid?.sync()
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -935,6 +948,8 @@ struct ProfileGridHost: NSViewRepresentable {
         grid.columns = columns
         grid.forcedHidden = forcedHidden
         grid.personal = personal
+        if box.isHiddenOrHasHiddenAncestor { box.stale = true; return }
+        box.stale = false
         grid.sync()
     }
 

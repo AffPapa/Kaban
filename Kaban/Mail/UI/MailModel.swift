@@ -179,10 +179,13 @@ final class MailModel: ObservableObject {
     @Published var selection: Set<MailMessageKey> = []
     @Published var cursor: MailMessageKey?
     @Published var opened: MailMessageKey? {
-        didSet { if opened != localMessage { localMessage = nil } }
+        didSet { if opened != localMessage { localMessage = nil; localBody = nil } }
     }
-    /// Переход из ⌘K: это письмо читается из местной копии, даже если включён показ картинок.
+    /// Переход из ⌘K: это письмо держится в списке, даже если оно за пределами первой страницы.
     private(set) var localMessage: MailMessageKey?
+    /// Переход из ⌘K: тело этого письма читается только из местной копии (сеть не трогаем), даже если включён показ
+    /// картинок. Явное нажатие на письмо в списке снимает отметку — письмо грузится обычным путём.
+    private(set) var localBody: MailMessageKey?
     /// Две формы одного вида могут открыться подряд, ответ первой не должен закрыть вторую.
     private(set) var panelRevision = 0
     @Published var panel: MailPanelKind? {
@@ -572,6 +575,7 @@ final class MailModel: ObservableObject {
         } else {
             selection = [key]
             cursor = key
+            if localBody == key { localBody = nil }   // человек сам нажал на письмо: скачать тело, как у любого другого
             open(key)
         }
     }
@@ -584,6 +588,7 @@ final class MailModel: ObservableObject {
         clearFilters()
         opened = nil
         localMessage = header.key
+        localBody = header.key
         apply([header], more: false)
         selection = [header.key]
         cursor = header.key

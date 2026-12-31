@@ -5,7 +5,7 @@ import SwiftUI
 /// Выпуская версию с новым текстом: поменять `version` и `items`. Не поменяли — окно само не появится.
 @MainActor
 enum WhatsNew {
-    static let version = "1.1"
+    static let version = "1.2.1"
     static let key = "whatsNew.seen"
     /// Под автотестами — только по просьбе самого теста.
     static var enabled = !KabanLock.isUnderChecks
@@ -20,18 +20,14 @@ enum WhatsNew {
     }
 
     static var items: [Item] {
-        [Item(id: "home", symbol: ControlPane.today.systemImage, title: String(localized: "«Главная»"),
-              text: String(localized: "Закреплённые профили, дела на сегодня и таблица всех профилей — на одном экране.")) { ControlCenter.show(.today) },
-         Item(id: "inbox", symbol: ControlPane.inbox.systemImage, title: String(localized: "«Входящие»"),
-              text: String(localized: "Новое со всех открытых профилей одним списком. Мешает — включите «Не беспокоить».")) { ControlCenter.show(.inbox) },
-         Item(id: "telegram", symbol: ControlPane.workChats.systemImage, title: String(localized: "Telegram сбоку"),
-              text: String(localized: "Ваши чаты рядом с любой страницей. С профилями они не связаны.")) { ControlCenter.show(.workChats()) },
-         Item(id: "backup", symbol: "externaldrive", title: String(localized: "Копия базы"),
-              text: String(localized: "Профили, прокси, пароли и настройки — в одном файле под паролем. Можно делать по расписанию.")) { SettingsWindow.show(row: .backupNow) },
-         Item(id: "lock", symbol: "lock", title: String(localized: "Замок Kaban"),
-              text: String(localized: "Окна скрыты, пока вы не приложите палец или не введёте пароль Mac.")) { SettingsWindow.show(row: .lock) },
-         Item(id: "scenarios", symbol: ControlPane.scenarios.systemImage, title: String(localized: "Сценарии"),
-              text: String(localized: "Покажите действия один раз — Kaban повторит их в выбранных профилях.")) { ControlCenter.show(.scenarios()) }]
+        [Item(id: "search", symbol: "magnifyingglass", title: String(localized: "Поиск по письмам и документам"),
+              text: String(localized: "⌘K находит письма, тексты и таблицы по словам внутри. Ищет только на этом Mac.")) { QuickOpen.toggle() },
+         Item(id: "trash", symbol: "trash", title: String(localized: "Корзина и прежние версии"),
+              text: String(localized: "Удалённый документ можно вернуть 30 дней. Прежняя версия открывается отдельной копией.")) { ControlCenter.show(.documents) },
+         Item(id: "sheets", symbol: "tablecells", title: String(localized: "Таблицы — отдельным разделом"),
+              text: String(localized: "В левом меню теперь два раздела: «Документы» для текстов и «Таблицы» для таблиц. Сами файлы никуда не переносились.")) { ControlCenter.show(.sheets) },
+         Item(id: "backup", symbol: "externaldrive", title: String(localized: "Копия базы в своей папке"),
+              text: String(localized: "Копию по расписанию можно класть в выбранную папку. Один профиль возвращается из копии как новый.")) { SettingsWindow.show(row: .backupNow) }]
     }
 
     static func markSeen() { BrowserApp.shared.database.setSetting(key, version) }

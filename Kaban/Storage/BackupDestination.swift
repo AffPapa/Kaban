@@ -100,7 +100,8 @@ final class BackupDestination {
             guard valid else {
                 throw BackupError.writeFailed
             }
-            if access.stale { remember(try encode(access.url), url: access.url) }
+            // Закладка устарела, но доступ дала: не вышло пересоздать — копию не срываем, попробуем в другой раз.
+            if access.stale, let fresh = try? encode(access.url) { remember(fresh, url: access.url) }
             return access
         } catch {
             access.stop()

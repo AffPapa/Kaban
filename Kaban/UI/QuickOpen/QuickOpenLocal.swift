@@ -112,6 +112,12 @@ final class QuickOpenLocal {
         let room = QuickOpenGroup.materials.limit(emptyQuery: query.isEmpty) - model.flat.filter { $0.group == .materials }.count
         let scanDocuments = !docs.isEmpty && room > 0 && (!words.isEmpty || filter != .all)
         let scope = model.scope
+        // Крутилка — только когда поиск действительно пойдёт: есть документы для просмотра или ящики для запроса.
+        let tokens = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        let hasMail = MailIndex.quickSearchable(tokens) && MailStorage.shared.boxes.boxes.contains {
+            QuickOpenFilter.allows($0.profileID, in: filter.mailProfiles(in: scope))
+        }
+        guard scanDocuments || hasMail else { return }
         model.searching = true
         work = Task { [weak self, weak model] in
             defer { if !Task.isCancelled { model?.searching = false } }
@@ -126,9 +132,8 @@ final class QuickOpenLocal {
             let allowed = filter.mailProfiles(in: scope)
             let mail = MailStorage.shared
             let boxes = Set(mail.boxes.boxes.filter { QuickOpenFilter.allows($0.profileID, in: allowed) }.map(\.id))
-            if !boxes.isEmpty {
+            if !boxes.isEmpty, MailIndex.quickSearchable(tokens) {
                 let limit = QuickOpenGroup.messages.limit(emptyQuery: query.isEmpty)
-                let tokens = query.split(whereSeparator: \.isWhitespace).map(String.init)
                 let rows = try? await mail.index.quickHeaders(words: tokens, boxes: boxes, limit: limit)
                 guard !Task.isCancelled, KabanLock.shared.isOpen else { return }
                 let current = filter.mailProfiles(in: scope)

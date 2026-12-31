@@ -43,12 +43,24 @@ enum TabLoad {
         return TabHibernation.maySleep(tab, selected: wc.selectedTab, cutoff: Date(), messengerHosts: own)
     }
 
+    /// Свои сайты мессенджеров всех профилей одним запросом к базе: раньше запрос шёл на каждое окно при каждом
+    /// обновлении списка и трижды за одну пробу.
+    static func ownHosts() -> [UUID: Set<String>] {
+        var out: [UUID: Set<String>] = [:]
+        for r in (try? BrowserApp.shared.database.db.query("SELECT profile_id, url FROM messenger_panels", [])) ?? [] {
+            guard let id = r.uuid("profile_id"), let host = MessengerPanel.host(ofPanelURL: r.string("url")) else { continue }
+            out[id, default: []].insert(host)
+        }
+        return out
+    }
+
     static func windows() -> [Window] {
         guard KabanLock.shared.isOpen else { return [] }
+        let hosts = ownHosts()
         return BrowserApp.shared.windows.controllers.filter { $0.ref.profileID != nil }.enumerated().compactMap { index, wc in
             guard let id = wc.ref.profileID else { return nil }
             let can = available(wc)
-            let own: Set<String> = can ? MessengerStore.ownHosts(id) : []
+            let own = hosts[id] ?? []
             let pages = wc.tabs.enumerated().map { n, tab in
                 let hint = ProfileNameMask.isOn ? "" : (tab.url?.host ?? "")
                 return Page(id: tab.id, label: String(localized: "Вкладка \(n + 1)") + (hint.isEmpty ? "" : " · " + hint), asleep: tab.isHibernated,
@@ -58,26 +70,41 @@ enum TabLoad {
         }
     }
 
+    /// Что считается риском потери при ручной команде «Проверить и усыпить». Само наличие вложенного кадра или
+    /// пустого редактора сну не мешает (кадры есть почти на каждом сайте). Отказ — когда есть что терять: выбранный
+    /// файл, стёртое поле, изменённая форма, редактируемая область с текстом — на странице и во вложенных кадрах,
+    /// которые страница может прочитать. Кадр чужого источника прочитать нельзя: он мешает сну, только если курсор
+    /// стоит внутри него; печатал ли в нём человек, дальше проверяет `hasUnsentText` (`DraftFrames`) в `hibernateIfIdle`.
+    static let probeScript = "const dirty=(document)=>{\n" + BrowserTab.dirtyFormScript + "\n};\n" + """
+    const scan=(d,depth)=>{
+      for(const e of d.querySelectorAll('[contenteditable]:not([contenteditable="false"])')) if((e.textContent||'').trim()) return true;
+      for(const e of d.querySelectorAll('input,textarea')) if(e.files?.length||(!e.value&&e.defaultValue)) return true;
+      if(dirty(d)) return true;
+      for(const f of d.querySelectorAll('iframe,frame')){
+        let inner=null; try{ inner=f.contentDocument }catch(x){}
+        if(!inner||depth>=8){ if(d.activeElement===f) return true; continue }
+        if(scan(inner,depth+1)) return true;
+      }
+      return false;
+    };
+    return scan(document,0);
+    """
+
     /// Отметка в списке предварительная. При явной команде дополнительно отказываемся от сна,
-    /// если страница не ответила, содержит вложенный документ, редактор или выбранный файл.
+    /// если страница не ответила либо на ней есть что терять (`probeScript`).
     static func sleep(_ id: UUID, window: ObjectIdentifier) async -> Bool {
         guard let wc = BrowserApp.shared.windows.controllers.first(where: { ObjectIdentifier($0) == window }),
               let pid = wc.ref.profileID, let tab = wc.tabs.first(where: { $0.id == id }),
               let web = tab.webViewIfLoaded, !tab.isCheckingSleep else { return false }
         let seen = tab.lastActive, url = tab.url
+        let own = MessengerStore.ownHosts(pid)   // один раз на пробу
         func valid() -> Bool {
             !Task.isCancelled && available(wc) && wc.tabs.contains(where: { $0 === tab }) &&
             tab.lastActive == seen && tab.url == url && tab.webViewIfLoaded === web &&
-            eligible(tab, in: wc, own: MessengerStore.ownHosts(pid))
+            eligible(tab, in: wc, own: own)
         }
         guard valid() else { return false }
-        let probe = """
-        if (document.querySelector('iframe,frame,[contenteditable]:not([contenteditable="false"])')) return true;
-        for (const e of document.querySelectorAll('input,textarea')) {
-          if (e.files?.length || (e.value !== e.defaultValue && !e.value && e.defaultValue)) return true;
-        }
-        """ + "\n" + BrowserTab.dirtyFormScript
-        let blocked = try? await web.callAsyncJavaScript(probe, arguments: [:], in: nil, contentWorld: .defaultClient)
+        let blocked = try? await web.callAsyncJavaScript(probeScript, arguments: [:], in: nil, contentWorld: .defaultClient)
         guard blocked as? Bool == false, valid() else { return false }
         return await tab.hibernateIfIdle(still: valid)
     }

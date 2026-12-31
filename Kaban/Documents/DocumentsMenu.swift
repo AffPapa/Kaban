@@ -7,8 +7,8 @@ import AppKit
 final class DocMenuActions: NSObject, NSMenuItemValidation {
     static let shared = DocMenuActions()
 
-    /// Перед человеком раздел «Документы» пульта (в проверках подменяется).
-    static var isFront: @MainActor () -> Bool = { ControlCenter.window?.isKeyWindow == true && ControlCenter.model.pane == .documents }
+    /// Перед человеком раздел «Документы» или «Таблицы» пульта (в проверках подменяется).
+    static var isFront: @MainActor () -> Bool = { ControlCenter.window?.isKeyWindow == true && DocumentsModel.shared.openedHere != nil }
 
     private var model: DocumentsModel { .shared }
 
@@ -63,7 +63,7 @@ final class DocTableMenu: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         guard DocMenuActions.isFront(), let c = Self.controller else {
-            let stub = NSMenuItem(title: String(localized: "Перейдите к таблице в разделе «Документы»"), action: nil, keyEquivalent: "")
+            let stub = NSMenuItem(title: String(localized: "Перейдите к таблице в разделе «Таблицы»"), action: nil, keyEquivalent: "")
             stub.isEnabled = false
             menu.addItem(stub)
             return

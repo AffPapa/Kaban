@@ -278,7 +278,7 @@ final class PieceTableController<Row: Identifiable, Menu: View>: NSObject, NSTab
     /// Меню строки: для выделенных, а щёлкнули по невыделенной — только для неё. Собирается на каждый показ:
     /// постоянное меню SwiftUI пересобиралось бы при каждом изменении модели.
     func prepareRowMenu(row: Int) -> NSMenu? {
-        item(row).map { NSHostingMenu(rootView: spec.menu(table.selectedRowIndexes.contains(row) ? selectedIDs : [$0.id])) }
+        item(row).map { HostedMenu.make(spec.menu(table.selectedRowIndexes.contains(row) ? selectedIDs : [$0.id])) }
     }
 
     // MARK: Ширины столбцов

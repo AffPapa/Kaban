@@ -100,6 +100,11 @@ final class TempMailModel: ObservableObject {
     /// Сколько раз всё стиралось («Удалить всё и забыть меня»): ответ, запрошенный до стирания, не применяется.
     private(set) var wipes = 0
     private var pending: [Int: Task<Void, Never>] = [:]
+    /// Удаления, оставшиеся от прошлого запуска (отметка `deleteAsked` в файле): скрыты и ждут открытия раздела.
+    private var left: Set<Int> = []
+    private var leftChecked = false
+    /// Удаления, отменённые запиранием: отметку в файле снять, когда Kaban отопрут.
+    private var unmark: Set<Int> = []
     private var loop: Task<Void, Never>?
     private var key: String?
     private var domainsAt = Date.distantPast
@@ -138,6 +143,7 @@ final class TempMailModel: ObservableObject {
 
     /// Перечитать с диска. Запертый Kaban — пусто.
     func reload() {
+        adoptLeftDeletes()
         let all = store.addresses.filter { !hidden.contains($0.id) }
         addresses = all
         unread = Dictionary(uniqueKeysWithValues: all.map { ($0.id, store.unread(of: $0.id)) })
@@ -158,9 +164,13 @@ final class TempMailModel: ObservableObject {
         if isLocked {
             // Запертому Kaban отменить удаление нечем, поэтому неподтверждённые удаления отменяются сами:
             // запрос на сервер не уходит, адреса после отпирания стоят в списке.
-            for (id, task) in pending { task.cancel(); hidden.remove(id) }
+            for (id, task) in pending { task.cancel(); hidden.remove(id); unmark.insert(id) }
             pending = [:]
             (notice, undoIDs, opened) = (nil, [], nil)
+        } else {
+            // Запертое хранилище не пишется: отметки отменённых удалений снимаются, когда Kaban отперли.
+            for id in unmark { try? store.update(id) { $0.deleteAsked = nil } }
+            unmark = []
         }
         reload()
         schedule()
@@ -185,6 +195,7 @@ final class TempMailModel: ObservableObject {
     /// Что делает открытие раздела: без адресов — узнать, запущен ли сервис; с адресами — сверить сроки и спросить письма.
     func openedWork() async {
         guard !isLocked else { return }
+        await finishLeftDeletes()
         if store.addresses.isEmpty {
             if service == .unknown || now.timeIntervalSince(domainsAt) > 600 { await loadDomains() }
             return
@@ -364,6 +375,7 @@ final class TempMailModel: ObservableObject {
         guard !isLocked, store.address(id) != nil, !hidden.contains(id) else { return }
         hidden.insert(id)
         undoIDs.append(id)
+        try? store.update(id) { $0.deleteAsked = now }   // выйдут из Kaban раньше срока отмены — удаление доведётся после запуска
         reload()
         let wait = undoWindow
         pending[id] = Task { [weak self] in
@@ -378,12 +390,35 @@ final class TempMailModel: ObservableObject {
         task.cancel()
         hidden.remove(id)
         undoIDs.removeAll { $0 == id }
+        try? store.update(id) { $0.deleteAsked = nil }
         reload()
+    }
+
+    /// Удаления, не доведённые прошлым запуском (вышли из Kaban, пока шло время отмены): такие адреса в список не
+    /// возвращаются. Смотрится один раз за запуск, на незапертом Kaban; сети здесь нет.
+    private func adoptLeftDeletes() {
+        guard !leftChecked, !isLocked else { return }
+        leftChecked = true
+        left = Set(store.addresses.filter { $0.deleteAsked != nil }.map(\.id)).subtracting(pending.keys).subtracting(unmark)
+        hidden.formUnion(left)
+    }
+
+    /// Довести удаления прошлого запуска: запрос на сервер и стирание здесь — при открытии раздела, вместе с остальной
+    /// его работой с сетью. Сервер не ответил — адрес, как и при обычном удалении, возвращается в список.
+    func finishLeftDeletes() async {
+        adoptLeftDeletes()
+        let ids = left
+        left = []
+        for id in ids.sorted() { await commitDelete(id) }
     }
 
     func undoRecentDeletes() {
         guard !isLocked else { return }
-        for id in undoIDs { pending.removeValue(forKey: id)?.cancel(); hidden.remove(id) }
+        for id in undoIDs {
+            pending.removeValue(forKey: id)?.cancel()
+            hidden.remove(id)
+            try? store.update(id) { $0.deleteAsked = nil }
+        }
         undoIDs.removeAll()
         reload()
     }
@@ -400,6 +435,7 @@ final class TempMailModel: ObservableObject {
             try store.remove(id)
             removed.insert(id)
         } catch {
+            try? store.update(id) { $0.deleteAsked = nil }   // адрес возвращается в список — и после перезапуска тоже
             fail(error)
         }
         hidden.remove(id)

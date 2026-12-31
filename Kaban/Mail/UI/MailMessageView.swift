@@ -256,7 +256,7 @@ final class MailMessageModel: ObservableObject {
     private let local: Bool
     init(model: MailModel, header: MailHeader) {
         (self.model, self.header) = (model, header)
-        local = model.localMessage == header.key
+        local = model.localBody == header.key
     }
 
     var box: MailBox? { model.box(header.box) }
@@ -330,7 +330,7 @@ struct MailMessageColumn: View {
 
     var body: some View {
         if let header = model.header(model.opened) {
-            MailMessageView(message: MailMessageModel(model: model, header: header), showsBack: showsBack).id(MessageID(key: header.key, local: model.localMessage == header.key))
+            MailMessageView(message: MailMessageModel(model: model, header: header), showsBack: showsBack).id(MessageID(key: header.key, local: model.localBody == header.key))
         } else {
             ContentUnavailableView {
                 Label(model.selection.count > 1 ? MailWords.selected(model.selection.count) : MailWords.pickMessage, systemImage: "envelope.open")

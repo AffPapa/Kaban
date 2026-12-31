@@ -160,6 +160,9 @@ final class SQLiteDatabase {
     }
 
     /// Построчное чтение: при ошибке посередине всё, что успело прочитаться, уже отдано в `row`.
+    /// Условие для `cancellable`: только на соединении с одним владельцем (актёр, как `MailIndex`). Обработчик хода
+    /// (`sqlite3_progress_handler`) один на соединение: при общем соединении отмена одной задачи прервала бы чужой запрос,
+    /// а конец одного чтения снял бы обработчик у другого.
     func read(_ sql: String, _ args: [SQLConvertible] = [], cancellable: Bool = false, row: (SQLRow) -> Void) throws {
         let stmt = try prepare(sql, args)
         defer { sqlite3_finalize(stmt) }

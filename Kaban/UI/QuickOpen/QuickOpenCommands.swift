@@ -138,8 +138,10 @@ struct QuickOpenCommand {
             .pane(.library, keys: "⌥⌘B", ["закладки", "история", "избранное", "bookmarks", "history", "favorites"], namesProfile: true) { ControlCenter.show(.bookmarks(profile: $0.ref)) },
             .pane(.downloads, keys: "⌥⌘L", ["загрузки", "downloads", "скачанное", "download", "файлы"]) { c in
                 if let o = c.origin { o.showDownloads(nil) } else { ControlCenter.show(.downloads) } },
-            .pane(.documents, ["документы", "таблица", "таблицы", "текст", "файл", "excel", "word", "documents", "sheet", "spreadsheet", "xlsx", "docx", "csv", "pdf"]) { _ in
+            .pane(.documents, ["документы", "текст", "файл", "word", "documents", "docx", "pdf"]) { _ in
                 ControlCenter.show(.documents) },
+            .pane(.sheets, ["таблица", "таблицы", "excel", "sheet", "sheets", "spreadsheet", "spreadsheets", "tables", "xlsx", "csv"]) { _ in
+                ControlCenter.show(.sheets) },
             .pane(.mail, ["почта", "письма", "письмо", "ящики", "ящик", "коды", "mail", "email", "e-mail", "mailbox", "mailboxes", "letters", "imap", "gmail"]) { _ in
                 ControlCenter.show(.mail) },
             .pane(.tempMail, ["временная почта", "временный адрес", "одноразовая почта", "temp mail", "tempmail", "temporary mail", "temporary email", "disposable"]) { _ in

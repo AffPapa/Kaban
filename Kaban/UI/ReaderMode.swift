@@ -6,6 +6,9 @@ import WebKit
 
 @MainActor
 enum ReaderMode {
+    /// Строка «≈ N мин чтения» под заголовком — на языке программы (страница собирается из разметки, сама не переводится).
+    static func readingTime(words: Int) -> String { String(localized: "≈ \(max(1, words / 200)) мин чтения") }
+
     private static let script = """
     (function(){
       const pick=()=>{const c=[...document.querySelectorAll('article, main, [role=main], .post, .article, .entry-content, #content, .content')];
@@ -73,7 +76,7 @@ enum ReaderMode {
                 :root{color-scheme:light dark}body{max-width:680px;margin:40px auto;padding:0 24px;font:19px/1.6 "New York",Georgia,serif;color:#222;background:#fbf8f1}
                 @media(prefers-color-scheme:dark){body{background:#1c1c1e;color:#ddd}a{color:#8ab4ff}}
                 img{max-width:100%;height:auto;border-radius:6px}h1{font:700 32px/1.2 -apple-system}.m{font:13px -apple-system;color:#888}
-                </style></head><body><h1>\(title)</h1><p class=m>≈ \(max(1, words / 200)) мин чтения</p>\(html)</body></html>
+                </style></head><body><h1>\(title)</h1><p class=m>\(Self.readingTime(words: words))</p>\(html)</body></html>
                 """
                 let rv = PageWebView(frame: content.bounds, configuration: configuration(for: tab.context, tab: tab))
                 let links = ReaderLinks(tab: tab, article: article)

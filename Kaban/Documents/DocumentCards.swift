@@ -61,14 +61,16 @@ extension DocumentsModel {
     }
 
     /// Группы карточек на экране: при «Все» — таблицы и документы отдельно, иначе одна без заголовка.
-    func cardGroups(_ shown: [DocCard]) -> [(group: DocGroup?, cards: [DocCard])] {
-        filter == .all ? DocShelf.sections(shown).map { ($0.group, $0.cards) } : [(nil, shown)]
+    /// `plain` — раздел пульта: тип задан разделом, заголовок не нужен.
+    func cardGroups(_ shown: [DocCard], plain: Bool = false) -> [(group: DocGroup?, cards: [DocCard])] {
+        filter == .all && !plain ? DocShelf.sections(shown).map { ($0.group, $0.cards) } : [(nil, shown)]
     }
 
     /// Стрелка в сетке: новое выделение; nil — карточек нет.
     @discardableResult
-    func moveCard(_ step: DocCardGrid.Step, columns: Int) -> UUID? {
-        let rows = DocCardGrid.rows(cardGroups(shown).map { $0.cards.map(\.id) }, columns: columns)
+    func moveCard(_ step: DocCardGrid.Step, columns: Int, among cards: [DocCard]? = nil) -> UUID? {
+        let groups = cards.map { [$0.map(\.id)] } ?? cardGroups(shown).map { $0.cards.map(\.id) }
+        let rows = DocCardGrid.rows(groups, columns: columns)
         guard let next = DocCardGrid.move(from: selection, step, rows: rows) else { return nil }
         selection = next
         return next
@@ -79,6 +81,8 @@ struct DocumentCards: View {
     @ObservedObject var model: DocumentsModel
     @ObservedObject var store: DocStore
     let shown: [DocCard]
+    /// Раздел пульта одного типа: карточки без заголовков групп, стрелки ходят по показанному.
+    var plain = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -88,7 +92,7 @@ struct DocumentCards: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
-                        ForEach(model.cardGroups(shown), id: \.group) { part in
+                        ForEach(model.cardGroups(shown, plain: plain), id: \.group) { part in
                             Section {
                                 ForEach(part.cards) { c in
                                     DocumentCardView(model: model, card: c, selected: model.selection == c.id, active: focused)
@@ -117,7 +121,7 @@ struct DocumentCards: View {
                 .focusable(interactions: .edit).focusEffectDisabled().focused($focused)
                 .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
                     let step: DocCardGrid.Step = press.key == .leftArrow ? .left : press.key == .rightArrow ? .right : press.key == .upArrow ? .up : .down
-                    if let id = model.moveCard(step, columns: count) { proxy.scrollTo(id) }
+                    if let id = model.moveCard(step, columns: count, among: plain ? shown : nil) { proxy.scrollTo(id) }
                     return .handled
                 }
                 .onKeyPress(.return) {

@@ -5,7 +5,6 @@ import SwiftUI
 struct HomePane: View {
     @ObservedObject var model: ControlCenterModel
 
-    @Environment(\.nativePultBar) private var nativeBar
     @State private var locked = HomeLock.isLocked()
 
     var body: some View {
@@ -13,9 +12,7 @@ struct HomePane: View {
             if locked {
                 HomeLockedView().paneTop(.today, .none)
             } else if model.remindersShown {
-                TodayPane(reminders: .shared, back: nativeBar ? nil : { PultHistory.shared.leaveReminders() })
-                    .paneTop(.today, nativeBar ? PaneTop(items: [.button(String(localized: "Главная"), symbol: "chevron.left",
-                                                          help: String(localized: "Вернуться на «Главную»")) { PultHistory.shared.leaveReminders() }]) : .none)
+                TodayPane(reminders: .shared).paneTop(.today, TodayPane.top())
             } else {
                 HomeView.section(tick: model.tick)
             }
@@ -27,18 +24,22 @@ struct HomePane: View {
 struct HomeView: View {
     /// Смена данных пульта (`ControlCenterModel.tick`): по ней «Главная» и перерисовывается.
     let tick: Int
-    @ObservedObject private var reminders = ProfileReminders.shared
-    @ObservedObject private var inbox = InboxModel.shared
+    /// Напоминания, «Входящие», документы, почта и заметки — через `HomeFeed`: спрятанная страница на них не строится.
+    @ObservedObject private var feed = HomeFeed.shared
     @ObservedObject private var cursor = HomeCursor.shared
-    @ObservedObject private var docs = DocStore.shared
-    @ObservedObject private var mail = HomeMail.shared
-    @ObservedObject private var notes = NoteStore.shared
+    private var reminders: ProfileReminders { .shared }
+    private var inbox: InboxModel { .shared }
+    private var mail: HomeMail { .shared }
     @State private var customizing = false
     /// Размер раздела: от ширины — поля и число плиток в ряду, от высоты — таблица «по высоте окна».
     /// Начинает с размера прошлого показа: иначе страница при каждом входе строилась дважды — под размер «на глаз»
     /// и сразу заново под настоящий (замер H7: лишние 60–90 мс работы после первого кадра).
     @State private var outer = HomeView.lastOuter
     private static var lastOuter = CGSize(width: 900, height: 700)
+    #if DEBUG
+    /// Сколько раз страница строилась заново (для проверок: спрятанная «Главная» не строится).
+    nonisolated(unsafe) private(set) static var pagesBuilt = 0
+    #endif
 
     var body: some View { page }
 
@@ -67,6 +68,9 @@ struct HomeView: View {
     }
 
     private var page: some View {
+        #if DEBUG
+        Self.pagesBuilt += 1
+        #endif
         let d = HomeData.current(), layout = HomeLayout.current
         let side = HomeGrid.side(outer.width), width = HomeGrid.content(outer.width)
         let t = reminders.today

@@ -285,24 +285,47 @@ actor MailIndex {
         let date: Date
     }
 
+    /// Короче этого запрос по письмам не ищем: одна буква есть почти в каждом письме, а перебор идёт по всей базе.
+    static let quickMinLength = 2
+    static func quickSearchable(_ words: [String]) -> Bool {
+        words.isEmpty || words.contains { $0.count >= quickMinLength }
+    }
+
+    /// Запрос для ⌘K. Один ящик — `box = ?`: свежие письма идут по индексу `m_box_date`, а не по `m_date` всей базы
+    /// (иначе окно профиля с маленьким ящиком перебирало чужие письма, пока не наберёт своих).
+    static func quickSQL(words: [String], boxes: Set<UUID>, limit: Int) -> (sql: String, args: [SQLConvertible]) {
+        var args: [SQLConvertible] = []
+        var sql = "SELECT box, folder, validity, uid, subject, from_name, from_addr, date FROM messages WHERE "
+        if boxes.count == 1, let one = boxes.first {
+            sql += "box = ?"
+            args.append(one)
+        } else {
+            sql += "box IN (SELECT value FROM json_each(?))"
+            args.append(Array(boxes).sqlList)
+        }
+        for word in words.prefix(QuickOpenText.termLimit) {
+            // Поле search включает начало текста. Само по себе совпадение в нём не годится.
+            sql += " AND instr(search, ?) > 0 AND kaban_contains(subject || char(10) || from_name || char(10) || from_addr, ?)"
+            args.append(word.lowercased())
+            args.append(word)
+        }
+        sql += " ORDER BY \(words.isEmpty ? "" : "+")date DESC, box, folder, validity, uid LIMIT ?"
+        args.append(limit)
+        return (sql, args)
+    }
+
+    /// Каким путём база пойдёт по запросу ⌘K (для тестов: какой индекс выбран).
+    func quickPlan(words: [String], boxes: Set<UUID>, limit: Int) throws -> [String] {
+        let q = Self.quickSQL(words: words, boxes: boxes, limit: limit)
+        return try with { try $0.query("EXPLAIN QUERY PLAN " + q.sql, q.args).map { $0.string("detail") } }
+    }
+
     func quickHeaders(words: [String], boxes: Set<UUID>, limit: Int) async throws -> [QuickHeader] {
         try Task.checkCancellation()
         try await gate()
-        guard !boxes.isEmpty, limit > 0 else { return [] }
+        guard !boxes.isEmpty, limit > 0, Self.quickSearchable(words) else { return [] }
+        let (sql, args) = Self.quickSQL(words: words, boxes: boxes, limit: limit)
         let result = try with { d -> [QuickHeader] in
-            var args: [SQLConvertible] = [Array(boxes).sqlList]
-            var sql = """
-                SELECT box, folder, validity, uid, subject, from_name, from_addr, date
-                FROM messages WHERE box IN (SELECT value FROM json_each(?))
-                """
-            for word in words.prefix(QuickOpenText.termLimit) {
-                // Поле search включает начало текста. Само по себе совпадение в нём не годится.
-                sql += " AND instr(search, ?) > 0 AND kaban_contains(subject || char(10) || from_name || char(10) || from_addr, ?)"
-                args.append(word.lowercased())
-                args.append(word)
-            }
-            sql += " ORDER BY \(words.isEmpty ? "" : "+")date DESC, box, folder, validity, uid LIMIT ?"
-            args.append(limit)
             var rows: [QuickHeader] = []
             try d.read(sql, args, cancellable: true) { row in
                 guard let box = row.uuid("box"), let date = row.date("date") else { return }

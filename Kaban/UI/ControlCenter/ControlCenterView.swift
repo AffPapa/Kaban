@@ -21,7 +21,12 @@ struct ControlCenterView: View {
             PultSidePanelView(cc: model, nativeBar: nativeBar) {   // справа — полоса и колонка панели сайтов (KK37)
                 // Отдельные ветви ViewBuilder уже разделяют состояния. У полной
                 // таблицы на Главной и в Профилях намеренно общая ветвь.
-                detail.fitsWindowHeight()
+                // Место «Главной» — в своём постоянном слое под разделом: приписанное к самому разделу, оно строилось бы
+                // заново на каждый переход (у ветвей `switch` своя личность).
+                ZStack {
+                    if reuse { HomeStageHost(shelf: shelf) }
+                    detail.fitsWindowHeight()
+                }
                     .paneTopBar(nativeBar)
                     .toolbar {
                         if nativeBar == nil { ToolbarItem(id: "pult.history", placement: .navigation) { PultHistoryButtons() } }
@@ -40,11 +45,14 @@ struct ControlCenterView: View {
             if full { shelf.drop(.today) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .kabanLockChanged)) { _ in
-            locked = KabanLock.shared.isLocked
-            shelf.clear()
+            // Запас выбрасывается только на запирании и отпирании. «Скрыть все окна» при выключенном замке Kaban не
+            // запирает и пульт не перерисовывает: выброшенная там страница «Главной» оставила бы своё место пустым.
+            let now = KabanLock.shared.isLocked
+            if now || locked || HomeLock.isLocked() { shelf.clear() }
+            locked = now
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
-            if let closing = note.object as? NSWindow, closing === ControlCenter.window { shelf.clear() }
+            if let closing = note.object as? NSWindow, closing === ControlCenter.window { shelf.closed() }
         }
         .overlay(alignment: .leading) { PultPeekLayer(model: model, side: side, peek: side.peekState) }
     }
@@ -61,7 +69,8 @@ struct ControlCenterView: View {
         case .passwords: PasswordsView(model: model.passwords)
         case .library: LibraryPane(model: model)
         case .downloads: DownloadsView(model: DownloadsPanel.shared.model, embedded: true)
-        case .documents: DocumentsPane(model: .shared)
+        case .documents: DocumentsPane(model: .shared, group: .docs)
+        case .sheets: DocumentsPane(model: .shared, group: .sheets)   // тот же список, другой тип
         case .notes: NotesPane(model: .shared)
         case .mail: MailPane()
         case .tempMail: TempMailPane()
@@ -95,7 +104,9 @@ private struct PultSidebarHost: NSViewRepresentable {
 }
 
 /// Сохраняем только содержимое. Поиск, команды, листы редактирования и инспектор остаются в пульте.
-/// При уходе вид снимается с окна целиком, поэтому до него не доходят клавиши, щелчки и обход Tab.
+/// Страница «Главной» между входами остаётся в окне на постоянном месте (`HomeStage`) спрятанной (`isHidden`): спрятанному
+/// виду AppKit не отдаёт щелчки, клавиши, обход Tab, перетаскивание и не показывает его VoiceOver. Kaban заперли, пульт
+/// закрыли, таблицу забрали «Профили» — страница снимается с окна и выбрасывается (`clear`, `drop`).
 @MainActor
 final class PaneShelf: ObservableObject {
     static let key = "pult.reusePanes"
@@ -109,9 +120,22 @@ final class PaneShelf: ObservableObject {
     }
 
     private var views: [ControlPane: NSView] = [:]
+    /// Постоянное место «Главной» в окне пульта (`HomeStage`).
+    weak var stage: HomeStage?
+    /// Место страницы в разделе «Главная», пока он на экране: по нему `HomeStage` ставит рамку страницы.
+    fileprivate weak var slot: NSView?
+    fileprivate func place() { (slot as? HomeSlot)?.place() }
     func bounds(_ pane: ControlPane) -> NSRect { views[pane]?.bounds ?? .zero }
-    func clear() { views.removeAll() }
-    func drop(_ pane: ControlPane) { views[pane] = nil }
+    func clear() { stage?.empty(); views.removeAll() }
+    /// Пульт закрыли: запас не держим. «Главная», которая была на экране, остаётся в закрытом окне, как любой открытый
+    /// раздел (иначе при повторном открытии её место было бы пустым до первой перемены данных); спрятанная — выбрасывается.
+    func closed() {
+        if stage?.shows == true { views = views.filter { $0.key == .today } } else { clear() }
+    }
+    func drop(_ pane: ControlPane) {
+        if pane == .today { stage?.empty() }
+        views[pane] = nil
+    }
 
     func take<V: View>(_ pane: ControlPane, content: V) -> NSHostingView<V> {
         if let ready = views[pane] as? NSHostingView<V> {
@@ -159,28 +183,46 @@ private struct KeptBody<V: View>: NSViewRepresentable {
 
     /// Сохранённая страница всегда ровно по размеру места. Растяжение «от прежнего размера» здесь не годится: страница
     /// с шириной прошлого показа, поставленная в ещё пустое место, после раскладки выходила вдвое больше окна.
-    final class Box: NSView {
-        // Единственный владелец страницы до установки — полка. При блокировке она
-        // очищается, и отложенная раскладка не вернёт старое содержимое.
-        private weak var waiting: NSView?
-        func cancel() { waiting = nil }
-        func attach(_ host: NSView) {
-            waiting = host
-            install()
+    /// У «Главной» место пустое: страница живёт на постоянном месте (`HomeStage`), отсюда ей задают рамку и передают щелчки.
+    final class Box: NSView, HomeSlot {
+        private weak var shelf: PaneShelf?
+        private weak var staged: NSView?
+        /// Раздел «Главная» ушёл с экрана.
+        func cancel() {
+            guard staged != nil, let shelf else { return }
+            staged = nil
+            guard shelf.slot === self else { return }
+            shelf.slot = nil
+            // Таблицу забирают «Профили» (она одна на модель): страницу снимаем сразу — таблица уходит в запас.
+            if ControlCenter.model.showsFullTable { shelf.drop(.today) } else { shelf.stage?.hide(for: self) }
+        }
+        func slot(_ host: NSView, on shelf: PaneShelf) {
+            self.shelf = shelf
+            staged = host
+            shelf.slot = self
+            place()
+        }
+        /// Поставить страницу на постоянное место по своей рамке. Пока у места нет окна или размера — ждём: страница
+        /// с шириной прошлого показа не строится дважды.
+        func place() {
+            guard let stage = shelf?.stage, stage.window != nil, stage.window === window, let host = staged, !bounds.isEmpty else { return }
+            stage.show(host, frame: stage.convert(bounds, from: self), for: self)
+        }
+        override func setFrameOrigin(_ origin: NSPoint) {
+            super.setFrameOrigin(origin)
+            place()
+        }
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let stage = shelf?.stage, let host = staged, host.superview === stage, !host.isHidden, let from = superview else { return super.hitTest(point) }
+            return host.hitTest(stage.convert(point, from: from))
         }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            install()
-        }
-        private func install() {
-            guard let host = waiting, window != nil, !bounds.isEmpty else { return }
-            waiting = nil
-            host.frame = bounds
-            addSubview(host)
+            place()
         }
         override func setFrameSize(_ size: NSSize) {
             super.setFrameSize(size)
-            install()
+            place()
             if !bounds.isEmpty { subviews.first?.frame = bounds }
         }
     }
@@ -191,6 +233,10 @@ private struct KeptBody<V: View>: NSViewRepresentable {
 
     func updateNSView(_ box: NSView, context: Context) {
         let host = shelf.take(pane, content: content)
+        if pane == .today, let holder = box as? Box {
+            holder.slot(host, on: shelf)
+            return
+        }
         if host.superview !== box {
             // Перенос вида отнимает у него ввод с клавиатуры: запоминаем и возвращаем (стрелки в таблице «Главной»).
             let focus = (host.window?.firstResponder as? NSView).flatMap { $0.isDescendant(of: host) ? $0 : nil }
@@ -198,12 +244,6 @@ private struct KeptBody<V: View>: NSViewRepresentable {
                 if let focus { DispatchQueue.main.async { if focus.window != nil, focus.isDescendant(of: host) { focus.window?.makeFirstResponder(focus) } } }
             }
             box.subviews.first?.removeFromSuperview()
-            // При первом обновлении размер контейнера ещё нулевой. Сохраняем ширину
-            // прошлого показа до раскладки, чтобы страница не строилась дважды.
-            if pane == .today, let holder = box as? Box {
-                holder.attach(host)
-                return
-            }
             if !box.bounds.isEmpty { host.frame = box.bounds }
             if !box.bounds.isEmpty { host.layoutSubtreeIfNeeded() }
             box.addSubview(host)
@@ -213,6 +253,84 @@ private struct KeptBody<V: View>: NSViewRepresentable {
     static func dismantleNSView(_ box: NSView, coordinator: ()) {
         (box as? Box)?.cancel()
         box.subviews.first?.removeFromSuperview()
+    }
+}
+
+/// Постоянное место «Главной» в окне пульта: страница ставится сюда один раз и между родителями не переезжает.
+/// При уходе в другой раздел она остаётся в окне невидимой — SwiftUI её не разбирает и на возврате не строит заново.
+@MainActor protocol HomeSlot: AnyObject { func place() }
+
+final class HomeStage: NSView {
+    fileprivate weak var shelf: PaneShelf?
+    private weak var holder: NSView?
+    private weak var host: NSView?
+    private weak var focus: NSView?
+    /// Страница стоит на месте и видна.
+    var shows: Bool { holder != nil && host?.isHidden == false }
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }   // щелчки приходят через место страницы (`KeptBody.Box`)
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil, let shelf { shelf.stage = self; shelf.place() }
+    }
+    override func setFrameSize(_ size: NSSize) {
+        super.setFrameSize(size)
+        shelf?.place()
+    }
+
+    func show(_ page: NSView, frame: NSRect, for box: NSView) {
+        holder = box
+        if host !== page { host?.removeFromSuperview(); host = page }
+        if page.superview !== self { addSubview(page) }
+        if page.frame != frame { page.frame = frame }
+        HomeFeed.shared.shown = true
+        guard page.isHidden else { return }
+        page.isHidden = false
+        // Клавиши возвращаются туда, где были при уходе, если за это время их не взял другой вид (левое меню, поиск).
+        if let focus, focus.window === window, focus.isDescendant(of: page), window?.firstResponder === window { window?.makeFirstResponder(focus) }
+        focus = nil
+    }
+
+    func hide(for box: NSView) {
+        guard holder === box, let page = host else { return }
+        holder = nil
+        if let first = window?.firstResponder as? NSView, first.isDescendant(of: page) {
+            focus = first is NSText ? nil : first
+            window?.makeFirstResponder(nil)
+        }
+        page.isHidden = true
+        HomeFeed.shared.shown = false
+    }
+
+    /// Страницу выбрасывают: Kaban заперли, пульт закрыли, таблицу отдали «Профилям».
+    func empty() {
+        if host?.superview === self { host?.removeFromSuperview() }
+        HomeFeed.shared.shown = true
+        host = nil
+        holder = nil
+        focus = nil
+    }
+}
+
+private struct HomeStageHost: NSViewRepresentable {
+    let shelf: PaneShelf
+    func makeNSView(context: Context) -> HomeStage {
+        let stage = HomeStage()
+        stage.shelf = shelf
+        shelf.stage = stage
+        return stage
+    }
+    func updateNSView(_ stage: HomeStage, context: Context) {
+        if shelf.stage !== stage { shelf.stage = stage; shelf.place() }
+    }
+    /// Место занимает ровно то, что дают, и своего размера не имеет. Без этого каждый расчёт размера раздела спрашивал
+    /// размер у спрятанной страницы (`NSHostingView.minSize`) — вход в разделы дорожал на 13–20 мс.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: HomeStage, context: Context) -> CGSize? {
+        CGSize(width: min(proposal.width ?? 0, 100_000), height: min(proposal.height ?? 0, 100_000))
+    }
+    static func dismantleNSView(_ stage: HomeStage, coordinator: ()) {
+        stage.empty()
+        if let shelf = stage.shelf, shelf.stage === stage { shelf.stage = nil }
     }
 }
 
@@ -245,7 +363,7 @@ extension View {
 /// инструменты были видны без прокрутки. Высоты измерены на macOS 27.
 enum SidebarFit {
     /// Верх меню, «Сеть», «Тексты», «Связь» и «Инструменты»: эти строки есть всегда.
-    static let fixedRows = 2 + 3 + 2 + 2 + 5
+    static let fixedRows = 2 + 3 + 3 + 2 + 5
     /// Заголовки групп («Профили», «Сеть», «Тексты», «Связь», «Инструменты») и промежутки.
     static let headers: CGFloat = 150
 

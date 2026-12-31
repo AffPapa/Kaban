@@ -212,9 +212,11 @@ enum InlinePrompt {
     }
 
     /// Таблица профилей в пульте: из всех таблиц окна (боковое меню — тоже таблица) — та, где больше всего столбцов.
-    private static func profilesTable(in view: NSView) -> NSTableView? {
+    /// Спрятанные не в счёт: таблица «Главной» под другим разделом остаётся в окне невидимой (`HomeStage`).
+    static func profilesTable(in view: NSView) -> NSTableView? {
         var all: [NSTableView] = []
         func walk(_ v: NSView) {
+            if v.isHidden { return }
             if let t = v as? NSTableView { all.append(t) }
             v.subviews.forEach(walk)
         }

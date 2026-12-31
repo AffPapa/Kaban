@@ -218,6 +218,7 @@ enum MainMenuBuilder {
         case .library: (#selector(AppActions.showLibrary(_:)), "")
         case .downloads: (#selector(AppActions.showDownloads(_:)), "l")
         case .documents: (#selector(AppActions.showDocuments(_:)), "")
+        case .sheets: (#selector(AppActions.showSheets(_:)), "")
         case .notes: (#selector(AppActions.showNotes(_:)), "")
         case .mail: (#selector(AppActions.showMail(_:)), "")
         case .tempMail: (#selector(AppActions.showTempMail(_:)), "")

@@ -1,4 +1,5 @@
-// Раздел пульта «Документы»: список (создать, открыть, найти, перетащить) и открытый документ на весь раздел.
+// Разделы пульта «Документы» и «Таблицы»: один список с параметром типа (создать, открыть, найти, перетащить)
+// и открытый документ на весь раздел.
 import AppKit
 import Combine
 import SwiftUI
@@ -151,7 +152,8 @@ final class DocumentsModel: ObservableObject {
     /// Про какие документы после ⌘S уже сказано, что файл на Mac не тронут.
     private var toldAboutFile: Set<UUID> = []
     @Published var query = ""
-    /// Какой тип показан: все, документы или таблицы. Выбор запоминается.
+    /// Какой тип отдаёт `shown`: все, документы или таблицы. Разделы пульта его не читают — у каждого свой тип
+    /// (`shown(_:)`); остался для общих списков и запоминается, как раньше.
     @Published var filter: DocFilter = DocShelf.savedFilter() { didSet { if filter != oldValue { UserDefaults.standard.set(filter.rawValue, forKey: DocShelf.filterKey) } } }
     /// Порядок списка. Выбор запоминается.
     @Published var sort: DocSort = DocShelf.savedSort() { didSet { if sort != oldValue { UserDefaults.standard.set(sort.rawValue, forKey: DocShelf.sortKey) } } }
@@ -250,11 +252,14 @@ final class DocumentsModel: ObservableObject {
         do { selection = try store.duplicate(id) } catch { Toast.show(verbatim: DocWords.failure(error), in: window, isError: true) }
     }
 
-    /// Список на экране: выбранный тип, поиск внутри него, выбранный порядок.
-    var shown: [DocCard] {
+    /// Список по выбранному типу (`filter`).
+    var shown: [DocCard] { shown(filter.group) }
+
+    /// Список раздела: его тип (nil — все), поиск внутри него, выбранный порядок.
+    func shown(_ group: DocGroup?) -> [DocCard] {
         let q = query.trimmingCharacters(in: .whitespaces)
         var all = store.list()
-        if let g = filter.group { all = all.filter { DocGroup.of($0) == g } }
+        if let g = group { all = all.filter { DocGroup.of($0) == g } }
         if !q.isEmpty { all = all.filter { $0.title.localizedStandardContains(q) || $0.ext.localizedStandardContains(q) || DocWords.kind($0).localizedStandardContains(q) } }
         return sort == .modified ? all : DocShelf.sorted(all, by: sort) { self.created($0) }
     }
@@ -273,12 +278,49 @@ final class DocumentsModel: ObservableObject {
     }
 
     func open(_ id: UUID) {
-        guard opened?.id != id else { return }
+        guard opened?.id != id else { follow(id); return }
         close()
         opened = store.open(id)
-        if opened != nil { selection = id }
+        if opened != nil { selection = id; follow(id) }
     }
 
+    /// Открытый документ виден только в разделе своего типа. Открыли из соседнего («Открыть файл…» с таблицей
+    /// в «Документах», копия версии, перетащенный файл) — пульт переходит в нужный, иначе документ открылся бы не на виду.
+    private func follow(_ id: UUID) {
+        guard self === Self.shared, let c = store.card(id), let here = ControlCenter.model.pane.docGroup else { return }
+        let g = DocGroup.of(c)
+        if g != here { ControlCenter.model.go(g.pane) }
+    }
+
+    /// Открытый документ, если пульт стоит на разделе его типа: только он на экране.
+    var openedHere: DocOpen? {
+        guard let d = opened, let c = store.card(d.id), ControlCenter.model.pane.docGroup == DocGroup.of(c) else { return nil }
+        return d
+    }
+
+    /// Показать документ в разделе его типа и открыть (⌘K, «Главная», закреплённое в меню, заметка, ставшая документом).
+    func reveal(_ id: UUID) {
+        guard let c = store.card(id) else { AppFocus.beep(); return }
+        ControlCenter.show(DocGroup.of(c).section)
+        open(id)
+    }
+
+    /// Создать в разделе нужного типа («+ Создать» на «Главной»).
+    func createShown(_ kind: DocKind) {
+        ControlCenter.show(kind == .sheet ? .sheets : .documents)
+        create(kind)
+    }
+
+    /// Несколько файлов не открываются, а ложатся в списки. Те, что легли в соседний раздел, не пропадают молча.
+    static var tellMoved: @MainActor (String, NSWindow?) -> Void = { text, window in Toast.show(verbatim: text, in: window) }
+    private func tellElsewhere(_ added: [UUID]) {
+        guard self === Self.shared, let here = ControlCenter.model.pane.docGroup else { return }
+        let there: DocGroup = here == .sheets ? .docs : .sheets
+        let n = added.count { id in store.card(id).map { DocGroup.of($0) == there } ?? false }
+        guard n > 0 else { return }
+        Self.tellMoved(there == .sheets ? String(localized: "Таблицы из этих файлов — в разделе «Таблицы»: \(n)")
+                       : String(localized: "Тексты и файлы — в разделе «Документы»: \(n)"), window)
+    }
     func close() {
         guard let d = opened else { return }
         opened = nil
@@ -339,7 +381,7 @@ final class DocumentsModel: ObservableObject {
             next = waiting.isEmpty ? nil : waiting.removeFirst()
             guard next == nil else { continue }
             importing = false
-            if batch.urls.count == 1, let one = r.added.first { open(one) }
+            if batch.urls.count == 1, let one = r.added.first { open(one) } else { tellElsewhere(r.added) }
         }
     }
 
@@ -379,11 +421,22 @@ final class DocumentsModel: ObservableObject {
     private static func offerRestore(_ c: DocCard, _ store: DocStore, in window: NSWindow?, until: Date, _ message: String) {
         let ticket = UndoCenter.offerReporting(message, actionName: String(localized: "удаление документа"), in: window, lifetime: max(1, until.timeIntervalSince(UndoCenter.now()))) {
             if store.restore(c) { return .restored }
-            guard until.timeIntervalSince(UndoCenter.now()) > 1 else { return .failed(String(localized: "Документ не возвращён: диск заполнен или недоступен.")) }
-            offerRestore(c, store, in: window, until: until, String(localized: "«\(c.title)» не возвращён: диск заполнен или недоступен. Попробуйте ещё раз."))
+            let words = restoreFailure(c.title, limit: store.restoreBlockedByLimit)
+            guard until.timeIntervalSince(UndoCenter.now()) > 1 else { return .failed(words.final) }
+            offerRestore(c, store, in: window, until: until, words.again)
             return .handled
         }
         store.trackRestore(ticket, for: c.id)
+    }
+
+    /// Что сказать, когда «Вернуть» не вышло: упёрлись в предел числа документов — так и говорим, а не про диск.
+    static func restoreFailure(_ title: String, limit: Bool) -> (final: String, again: String) {
+        if limit {
+            let why = DocWords.failure(DocStoreError.tooMany)
+            return (why, String(localized: "«\(title)» не возвращён. \(why)"))
+        }
+        return (String(localized: "Документ не возвращён: диск заполнен или недоступен."),
+                String(localized: "«\(title)» не возвращён: диск заполнен или недоступен. Попробуйте ещё раз."))
     }
 
     /// Согласие на то, что в новом файле будет не всё (в проверках подменяется): и потери вида файла, и то, что
@@ -438,40 +491,52 @@ struct DocumentsPane: View {
     @ObservedObject var model: DocumentsModel
     @ObservedObject private var store: DocStore
 
-    init(model: DocumentsModel) { self.model = model; store = model.store }
-
+    /// Тип раздела: «Документы» — тексты и файлы, «Таблицы» — таблицы. Список, верх и пустое состояние — общие.
+    let group: DocGroup
+    init(model: DocumentsModel, group: DocGroup = .docs) { self.model = model; self.group = group; store = model.store }
     var body: some View {
         // Верх списка — в строке окна (`PaneTop`, G6): «+ Создать» и поиск. У открытого документа своя строка
         // (назад, название, «Сохранить как…») — в строку окна он ничего не кладёт.
+        // Верх каждого из двух разделов объявлен своей строкой (сторож `WPaneTopK6Tests` ищет её по имени раздела).
+        switch group {
+        case .docs: content.paneTop(.documents, Self.top(model, .docs))
+        case .sheets: content.paneTop(.sheets, Self.top(model, .sheets))
+        }
+    }
+
+    private var content: some View {
         Group {
             if store.isLocked() {
-                EmptyPane("Kaban заперт", "lock", "Отоприте Kaban, чтобы увидеть документы.") {}
+                EmptyPane("Kaban заперт", "lock", group == .sheets ? "Отоприте Kaban, чтобы увидеть таблицы." : "Отоприте Kaban, чтобы увидеть документы.") {}
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let d = model.opened, let c = store.card(d.id) {
+            } else if let d = model.opened, let c = store.card(d.id), DocGroup.of(c) == group {
+                // Открытый документ занимает раздел своего типа; в соседнем остаётся список.
                 DocumentPage(model: model, open: d, card: c).id(d.id)
             } else {
-                DocumentsList(model: model, store: store)
+                DocumentsList(model: model, store: store, group: group)
             }
         }
-        .paneTop(.documents, Self.top(model))
     }
 
     /// Что «Документы» кладут в строку окна: поиск и «+ Создать» (таблица, текст, файл с Mac). «Выгрузить все…» — в строке
     /// переключателей раздела: отдельная кнопка «…» ради одного редкого действия — ещё 20–40 мс при входе (замер G6).
-    static func top(_ model: DocumentsModel) -> PaneTop {
+    static func top(_ model: DocumentsModel, _ group: DocGroup = .docs) -> PaneTop {
         let store = model.store
         if store.isLocked() { return .none }
-        if let d = model.opened, store.card(d.id) != nil { return .none }
-        let create = PaneTop.Create.menu(String(localized: "Создать"), help: String(localized: "Новая таблица, новый текст или файл с этого Mac")) {
+        if let d = model.opened, let c = store.card(d.id), DocGroup.of(c) == group { return .none }
+        // «+ Документ» создаёт текст, «+ Таблица» — таблицу; стрелка рядом — ещё и файл с Mac.
+        let sheets = group == .sheets
+        let create = PaneTop.Create.split(sheets ? String(localized: "Таблица") : String(localized: "Документ"),
+                                          help: sheets ? String(localized: "Новая таблица или файл с этого Mac") : String(localized: "Новый текст или файл с этого Mac"),
+                                          action: { model.create(group.kind) }) {
             PaneTop.menu([
-                .item(DocWords.newSheet, symbol: "tablecells") { model.create(.sheet) },
-                .item(DocWords.newText, symbol: "doc.text") { model.create(.text) },
+                sheets ? .item(DocWords.newSheet, symbol: "tablecells") { model.create(.sheet) } : .item(DocWords.newText, symbol: "doc.text") { model.create(.text) },
                 .separator,
                 .item(DocWords.openFile, symbol: "folder", enabled: !model.importing) { model.openFiles() },
             ])
         }
         let search = PaneTop.Search(Binding(get: { model.query }, set: { model.query = $0 }),
-                                    prompt: model.filter == .sheets ? String(localized: "Поиск в таблицах") : String(localized: "Поиск в документах"))
+                                    prompt: sheets ? String(localized: "Поиск в таблицах") : String(localized: "Поиск в документах"))
         return PaneTop(search: search, create: create)
     }
 }
@@ -479,12 +544,13 @@ struct DocumentsPane: View {
 private struct DocumentsList: View {
     @ObservedObject var model: DocumentsModel
     @ObservedObject var store: DocStore
+    let group: DocGroup
     @State private var dropping = false
 
     var body: some View {
-        let all = store.list(), shown = model.shown
+        let shown = model.shown(group), empty = model.count(group.filter) == 0
         VStack(spacing: 0) {
-            if !all.isEmpty {
+            if !empty {
                 // Название, поиск и «+ Создать» — в строке окна; в разделе — одна строка переключателей и «Выгрузить все…».
                 DocumentsKindBar(model: model)
                     .padding(.horizontal, DocCardGrid.padding).padding(.vertical, 8)
@@ -499,43 +565,30 @@ private struct DocumentsList: View {
                 }
                 .padding(8)
             } else if model.saving { ProgressView("Сохраняется…").controlSize(.small).padding(8) }
-            if all.isEmpty {
-                EmptyPane("Документов пока нет", "doc.text", LocalizedStringKey(DocWords.emptyNote)) {
+            if empty, group == .sheets {
+                EmptyPane("Таблиц пока нет", "tablecells", "Создайте новую таблицу или откройте готовую: файлы Excel, CSV и Numbers.") {
                     // Кнопки столбиком, одной ширины, по центру: так ровно при любой ширине раздела.
                     DocumentButtonColumn {
-                        DocumentButtons(model: model, wide: true)
+                        DocumentButtons(model: model, wide: true, only: [.sheet, .file])
                         DocTrashButton(model: model, compact: false)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if shown.isEmpty, model.filter == .sheets, model.count(.sheets) == 0 {
-                EmptyPane("Таблиц пока нет", "tablecells", "Создайте новую таблицу или откройте готовую: файлы Excel, CSV и Numbers.") {
-                    DocumentButtonColumn { DocumentButtons(model: model, wide: true, only: [.sheet, .file]) }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if shown.isEmpty, model.filter == .docs, model.count(.docs) == 0 {
-                EmptyPane("Документов пока нет", "doc.text", "Создайте текст или откройте файл Word, PDF или картинку. Таблицы — на вкладке «Таблицы».") {
-                    DocumentButtonColumn { DocumentButtons(model: model, wide: true, only: [.text, .file]) }
+            } else if empty {
+                EmptyPane("Документов пока нет", "doc.text", "Создайте текст или откройте файл Word, PDF или картинку. Таблицы — в разделе «Таблицы».") {
+                    DocumentButtonColumn {
+                        DocumentButtons(model: model, wide: true, only: [.text, .file])
+                        DocTrashButton(model: model, compact: false)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if shown.isEmpty {
                 ContentUnavailableView.search(text: model.query).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if model.layout == .cards {
-                DocumentCards(model: model, store: store, shown: shown)
+                DocumentCards(model: model, store: store, shown: shown, plain: true)
             } else {
                 List(selection: $model.selection) {
-                    if model.filter == .all {
-                        // «Все»: два раздела с заголовками — таблицы и документы не смешиваются.
-                        ForEach(DocShelf.sections(shown), id: \.group) { part in
-                            Section {
-                                ForEach(part.cards) { c in DocumentRow(model: model, card: c, selected: model.selection == c.id) }
-                            } header: {
-                                Text(verbatim: "\(part.group.title) · \(part.cards.count)")
-                            }
-                        }
-                    } else {
-                        ForEach(shown) { c in DocumentRow(model: model, card: c, selected: model.selection == c.id) }
-                    }
+ForEach(shown) { c in DocumentRow(model: model, card: c, selected: model.selection == c.id) }
                 }
                 .contextMenu(forSelectionType: UUID.self) { ids in
                     if let id = ids.first, let c = store.card(id) { DocumentMenu(model: model, card: c) }
@@ -608,18 +661,12 @@ private struct DocumentButtonColumn<B: View>: View {
     }
 }
 
-/// Единственная полоса над списком: слева тип («Все / Документы / Таблицы»), справа вид, порядок списка и «Выгрузить все…».
+/// Единственная полоса над списком: вид, порядок списка и «Выгрузить все…».
 private struct DocumentsKindBar: View {
     @ObservedObject var model: DocumentsModel
 
     var body: some View {
         HStack(spacing: 8) {
-            Picker("Тип документов", selection: $model.filter) {
-                ForEach(DocFilter.allCases) { f in Text(verbatim: f.title).tag(f) }
-            }
-            .pickerStyle(.segmented).labelsHidden().fixedSize()
-            .help("Показать все документы, только документы или только таблицы")
-            Spacer(minLength: 8)
             Picker("Вид раздела", selection: $model.layout) {
                 ForEach(DocLayout.allCases) { l in Image(systemName: l.symbol).accessibilityLabel(l.title).help(l.title).tag(l) }
             }

@@ -225,10 +225,19 @@ extension ProfilesModel {
     /// Раздать выбранным профилям прокси из списка (лист раздела «Прокси»).
     func assignProxies(_ ids: [UUID]) { ProxyAssignSheet.show(profileIDs: ids) }
 
-    /// В архив — без вопроса: «В архиве: N · Вернуть» и ⌘Z. Окна профилей закрываются, вкладки ждут
-    /// следующего открытия профиля.
+    /// В архив — «В архиве: N · Вернуть» и ⌘Z. Окна профилей закрываются, вкладки ждут следующего открытия профиля.
+    /// Вопрос один: в закрываемом окне набран и не отправлен текст (тот же, что у «Закрыть окна», `ProfileCloseGuard`).
+    /// «Отмена» — в архив не уходит никто из выбранных.
     func archive(_ ids: [UUID]) {
         let store = BrowserApp.shared.profiles
+        let asked = ids.filter { store.profile($0).map { $0.state == .active } ?? false }
+        guard !asked.isEmpty else { return }
+        ProfileCloseGuard.ask(asked) { [weak self] in self?.archiveNow(asked) }
+    }
+
+    private func archiveNow(_ ids: [UUID]) {
+        let store = BrowserApp.shared.profiles
+        // Пока страницы отвечали на вопрос о тексте, профиль могли убрать другим путём.
         let asked = ids.filter { store.profile($0).map { $0.state == .active } ?? false }
         guard !asked.isEmpty else { return }
         let hadWindows = Set(asked).intersection(openIDs)

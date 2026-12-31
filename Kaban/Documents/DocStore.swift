@@ -754,6 +754,33 @@ final class DocStore: ObservableObject {
         return false
     }
 
+    /// «Удалить навсегда» и «Очистить корзину»: стираем только то, что человек видел в списке корзины. Путь тот же,
+    /// что у уборки по сроку: своя папка с именем-номером, не ссылка, с целой отметкой именно этого удаления.
+    /// Всё остальное остаётся на месте. true — удалено всё названное.
+    @discardableResult
+    func erase(_ wanted: [Deletion]) throws -> Bool {
+        guard !isLocked() else { throw DocStoreError.locked }
+        var left = wanted
+        for parent in [archive, trash] {
+            guard (try? DocRecoveryDisk.directory(parent)) == true else { continue }
+            left.removeAll { deletion in
+                let source = location(deletion.id, in: parent)
+                guard (try? DocRecoveryDisk.directory(source)) == true, (try? marker(deletion.id, in: source)) == deletion,
+                      (try? fm.removeItem(at: source)) != nil else { return false }
+                // «Вернуть» во всплывающей строке больше нечего возвращать.
+                if let ticket = tickets.object(forKey: deletion.id as NSUUID), ticket.isAlive { ticket.expire() }
+                tickets.removeObject(forKey: deletion.id as NSUUID)
+                return true
+            }
+            if parent == trash { _ = rmdir(parent.path) }   // пустая папка, иначе ничего не делает
+        }
+        if left.count != wanted.count { changed() }
+        return left.isEmpty
+    }
+
+    /// Почему «Вернуть» не вышло: предел числа документов — не то же, что диск.
+    var restoreBlockedByLimit: Bool { !isLocked() && list().count >= DocLimit.count }
+
     private func schedulePurge(_ date: Date) {
         if let nextPurge, date >= nextPurge { return }
         nextPurge = date

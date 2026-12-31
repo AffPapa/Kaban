@@ -25,6 +25,8 @@ private struct DocTrashView: View {
     @State private var items: [DocStore.Removed] = []
     @State private var incomplete = false
     @State private var error = ""
+    /// Что человек собрался стереть навсегда: одна строка или весь показанный список. Ждёт подтверждения.
+    @State private var erasing: [DocStore.Removed] = []
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -32,6 +34,7 @@ private struct DocTrashView: View {
             HStack {
                 Text("Корзина документов").font(.headline)
                 Spacer()
+                if !items.isEmpty { Button("Очистить корзину…") { erasing = items } }
                 Button("Закрыть") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             Text("Документ и его версии хранятся здесь 30 дней после удаления.").foregroundStyle(.secondary)
@@ -55,14 +58,36 @@ private struct DocTrashView: View {
                                 Spacer()
                                 Button("Восстановить") { restore(item) }
                                     .accessibilityLabel(Text("Восстановить «\(item.card.title)»"))
+                                Button("Удалить навсегда…", role: .destructive) { erasing = [item] }
+                                    .accessibilityLabel(Text("Удалить навсегда «\(item.card.title)»"))
                             }
                         }
                     }.padding(4)
                 }.frame(height: min(310, CGFloat(items.count) * 54))
             }
         }
-        .padding(16).frame(width: 450)
+        .padding(16).frame(width: 560)
         .onChange(of: store.revision, initial: true) { _, _ in refresh() }
+        .confirmationDialog(Self.eraseQuestion(erasing), isPresented: Binding(get: { !erasing.isEmpty }, set: { if !$0 { erasing = [] } })) {
+            Button(erasing.count == 1 ? String(localized: "Удалить навсегда") : String(localized: "Очистить корзину"), role: .destructive) { erase(erasing) }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Документы и их версии будут стёрты с этого Mac. Вернуть их будет нельзя.")
+        }
+    }
+
+    static func eraseQuestion(_ list: [DocStore.Removed]) -> String {
+        if list.count == 1, let one = list.first { return String(localized: "Удалить «\(one.card.title)» навсегда?") }
+        return String(localized: "Удалить навсегда все документы из корзины (\(list.count))?")
+    }
+
+    private func erase(_ list: [DocStore.Removed]) {
+        erasing = []
+        error = ""
+        if (try? store.erase(list.map(\.deletion))) != true {
+            error = String(localized: "Не всё удалось удалить из корзины. Проверьте диск и откройте корзину снова.")
+        }
+        refresh()
     }
 
     private func refresh() {

@@ -215,9 +215,12 @@ struct HomeTableBlock: View {
     var above: CGFloat = 0
     /// Число строк таблицы меняется (поиск, фильтр, новый профиль) — высота идёт за ним.
     @ObservedObject private var model = ProfilesWindow.model
+    /// Число строк прошлого показа: пока «Главная» спрятана, строки модели ради неё не пересчитываются (H11).
+    private static var lastCount = 0
 
     var body: some View {
-        let count = model.rows.count
+        let count = HomeTable.isOn ? model.rows.count : Self.lastCount
+        let _ = Self.lastCount = count
         VStack(alignment: .leading, spacing: 6) {
             ProfilesDashboard(model: model, embedded: Self.height(rows: rows, viewport: viewport - above, count: count))
             // Таблица-блок показывает часть списка — остальное в разделе «Все профили» (U9).

@@ -87,8 +87,8 @@ enum DocFromProfiles {
                         buttons: [String(localized: "Только новые: \(new)"), again, cancel])
         return switch a.runModal() { case .alertFirstButtonReturn: .onlyNew; case .alertSecondButtonReturn: .all; default: .cancel }
     }
-    /// Показать раздел «Документы» (в проверках подменяется).
-    static var reveal: @MainActor () -> Void = { ControlCenter.show(.documents) }
+    /// Показать раздел «Таблицы» (в проверках подменяется).
+    static var reveal: @MainActor () -> Void = { ControlCenter.show(.sheets) }
 
     /// Таблицы, где уже есть связанные строки: недавние первыми.
     static func tables(_ store: DocStore = .shared) -> [DocCard] { Array(store.list().filter { $0.kind == .sheet && $0.linked }.prefix(12)) }

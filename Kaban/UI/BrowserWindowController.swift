@@ -575,7 +575,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate {
             self.textAsked = true
             if self.windowShouldClose(window) { window.close() }
         }) { return false }
-        if !closingWithoutSave, tabs.count > 1, !BrowserApp.shared.isTerminating {
+        // Не последнее окно профиля возвращает ⇧⌘T и с одной вкладкой: последнее вернётся целиком вместе с профилем
+        // (`park`), а этому больше неоткуда. Частное окно закрытое вместе с окном не запоминает (`rememberClosed`).
+        let hasSibling = BrowserApp.shared.windows.controllers.contains { $0 !== self && $0.ref == ref }
+        if !closingWithoutSave, tabs.count > 1 || (hasSibling && !tabs.isEmpty), !BrowserApp.shared.isTerminating {
             // Как Safari: молча закрываем, но запоминаем вкладки для ⇧⌘T.
             for (i, t) in tabs.enumerated() where t.pinnedURL == nil { BrowserApp.shared.windows.rememberClosed(t, index: i, stamp: closeStamp) }   // закреплённые вернутся сами
         }

@@ -1,5 +1,6 @@
 // Сборка видов AppKit и вопросов человеку без повторов: значок, подпись, ряд, привязка к краям, «Да / Отмена».
 import AppKit
+import SwiftUI
 
 extension NSImage {
     /// Системный значок; незнакомое имя — пустая картинка, а не падение.
@@ -125,4 +126,19 @@ extension NSAlert {
     static func ask(_ title: String, _ text: String, yes: String, no: String = String(localized: "Отмена"), destructive: Bool = false) -> Bool {
         NSAlert(title, text, buttons: [yes, no], destructive: destructive).confirmed()
     }
+}
+
+/// Меню AppKit из пунктов SwiftUI (меню строки таблиц). У `NSHostingMenu` язык окружения пустой, и подписи
+/// `Button("…")`, `Menu("…")` берутся из английского перевода при любом языке программы: в русском Kaban меню
+/// строки выходило английским, кроме строк через `String(localized:)`. Поэтому язык задаётся явно — тот же, что у окон.
+/// Другим путём (`NSHostingMenu(rootView:)` напрямую) меню не собирать — за этим следит `scripts/check_l10n.py`.
+@MainActor
+enum HostedMenu {
+    /// Язык программы: системный, если программа идёт на нём; иначе — язык выбранного перевода.
+    static var locale: Locale {
+        let lang = Bundle.main.preferredLocalizations.first ?? "ru"
+        return Locale.current.language.languageCode?.identifier == lang ? .current : Locale(identifier: lang)
+    }
+
+    static func make<V: View>(_ view: V) -> NSMenu { NSHostingMenu(rootView: view.environment(\.locale, locale)) }
 }
