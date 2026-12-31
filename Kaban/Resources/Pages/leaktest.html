@@ -96,9 +96,9 @@ try{const f=document.createElement('iframe');f.style.display='none';f.srcdoc='<p
 const realCell=row('t',T('Окно, фоновые скрипты и встроенные страницы совпадают','Window, background scripts and embedded pages match'),T('проверяю…','checking…'),'','','');
 Promise.all([workerProbe(false),typeof SharedWorker==='function'?workerProbe(true):Promise.resolve(null)]).then(([w,s])=>{
   real.worker=w;real.shared=s;
-  const tb=$('tw');const hr=document.createElement('tr');hr.innerHTML='<th></th>'+COLS.map(c=>'<th>'+esc(c[1])+'</th>').join('');tb.appendChild(hr);
+  const tb=$('tw');const hr=document.createElement('tr');const th0=document.createElement('th');th0.textContent='';hr.appendChild(th0);COLS.forEach(c=>{const th=document.createElement('th');th.textContent=esc(c[1]);hr.appendChild(th);});tb.appendChild(hr);
   let diff=[];
-  for(const [k,name] of FIELDS){const tr=document.createElement('tr');tr.innerHTML='<td>'+esc(name)+'</td>';const base=real.win&&real.win[k];
+  for(const [k,name] of FIELDS){const tr=document.createElement('tr');const td0=document.createElement('td');td0.textContent=esc(name);tr.appendChild(td0);const base=real.win&&real.win[k];
     for(const [c] of COLS){const td=document.createElement('td');const v=real[c];td.className='mono';
       if(!v){td.textContent='—';}else{td.textContent=String(v[k]);if(String(v[k])!==String(base)){td.className='mono bad';diff.push(name);}}
       tr.appendChild(td);}
